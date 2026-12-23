@@ -117,7 +117,7 @@ def main():
         info = app / "Contents" / "Info.plist"
         with open(info, "rb") as f:
             pl = plistlib.load(f)
-        pl.update(LSUIElement=True, CFBundleDisplayName=NAME, CFBundleShortVersionString=versions["app"],
+        pl.update(LSUIElement=True, CFBundleIdentifier="local.mo.downloader", CFBundleDisplayName=NAME, CFBundleShortVersionString=versions["app"],
                   CFBundleVersion=versions["app"], NSHighResolutionCapable=True,
                   CFBundleURLTypes=[{"CFBundleURLName": "MO Downloader", "CFBundleURLSchemes": ["mo-downloader"]}])
         with open(info, "wb") as f:

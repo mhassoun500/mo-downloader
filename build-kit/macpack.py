@@ -3,6 +3,7 @@ the Safari extension inside the app, ad-hoc signing, and the .dmg."""
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -59,6 +60,17 @@ def build_safari_appex(work):
         "--bundle-identifier", BUNDLE_ID, "--macos-only", "--copy-resources", "--swift", "--no-open", "--no-prompt",
         "--force")
     xcodeproj = next(proj.rglob("*.xcodeproj"))
+    # the extension's identifier must start with the app's (local.mo.downloader), or Xcode refuses to build
+    pbx = xcodeproj / "project.pbxproj"
+    txt = pbx.read_text(encoding="utf-8")
+
+    def fix(m):
+        old = m.group(2).strip('"')
+        new = BUNDLE_ID + ".Extension" if "extension" in old.lower() else BUNDLE_ID
+        print("bundle id:", old, "->", new)
+        return m.group(1) + new + ";"
+    txt = re.sub(r"(PRODUCT_BUNDLE_IDENTIFIER = )([^;]+);", fix, txt)
+    pbx.write_text(txt, encoding="utf-8")
     listing = subprocess.run(["xcodebuild", "-list", "-json", "-project", str(xcodeproj)], capture_output=True, text=True)
     schemes = json.loads(listing.stdout)["project"]["schemes"]
     scheme = next((s for s in schemes if "Extension" not in s), schemes[0])

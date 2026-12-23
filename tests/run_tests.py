@@ -397,7 +397,12 @@ def run_27_tests(tmp):
         j = app.wait(app.api("/api/download", {"url": SITE + "/files/subpage.html", "mode": "preset", "preset": "best",
                                                "subs": True, "sub_langs": "en", "sub_mode": "both", "sub3d": True})["id"])
         srts = list(Path(j["outdir"]).glob("*.en.srt")) if j.get("outdir") else []
-        ass = list(Path(j["outdir"]).glob("*.3d.ass")) if j.get("outdir") else []
+        ass = []
+        for _ in range(30):  # the 3D tool runs right after the download is marked done
+            ass = list(Path(j["outdir"]).glob("*.3d.ass")) if j.get("outdir") else []
+            if ass:
+                break
+            time.sleep(0.5)
         check("subtitles: saved as a separate .srt file", j["status"] == "done" and srts and "Hello subtitles" in srts[0].read_text(),
               f"{j['status']} · {[x.name for x in srts]} · {(j.get('error') or '')[:120]}")
         check("subtitles: embedded in the video", j.get("file") and '"subtitle"' in ffinfo(j["file"]), "")
