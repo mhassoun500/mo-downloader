@@ -42,8 +42,12 @@ jobs:
 
       - name: Get aria2 (macOS, Homebrew)
         if: runner.os == 'macOS'
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install aria2
+          brew install aria2 || { brew update && brew install aria2; }
           echo "MO_ARIA2C=$(brew --prefix)/bin/aria2c" >> "$GITHUB_ENV"
           "$(brew --prefix)/bin/aria2c" --version | head -1
 
