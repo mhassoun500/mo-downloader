@@ -46,8 +46,9 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"   # Intel Macs have no ready-made Homebrew packages since Sept 2026: keep the runner's copy
         run: |
-          brew install aria2 || { brew update && brew install aria2; }
+          [ -x "$(brew --prefix)/bin/aria2c" ] || brew install aria2
           echo "MO_ARIA2C=$(brew --prefix)/bin/aria2c" >> "$GITHUB_ENV"
           "$(brew --prefix)/bin/aria2c" --version | head -1
 
