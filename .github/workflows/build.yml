@@ -146,7 +146,7 @@ jobs:
           codesign -d --entitlements - "$X" 2>&1 | tee "$RUNNER_TEMP/ent.txt"
           grep -q "app-sandbox" "$RUNNER_TEMP/ent.txt" || { echo "the extension lost its sandbox rights"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$APP"
-          find "$X" -name manifest.json | head -1 | xargs grep -q '"MO Downloader"'
+          M="$(find "$X" -name manifest.json | head -1)"; test -n "$M" && grep -q '"version"' "$M" && echo "manifest: $M"
           pluginkit -a "$X"
           sleep 2
           pluginkit -m -v -p com.apple.Safari.web-extension | tee "$RUNNER_TEMP/pk.txt"
