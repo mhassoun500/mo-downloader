@@ -17,7 +17,8 @@ function show(text, kind) {
   m.textContent = text;
   m.className = "msg " + kind;
 }
-const explain = (e) => e === "NOT_RUNNING" ? "MO Downloader غير مشغّل. اضغط «تشغيل البرنامج» بالأسفل أو افتحه من أيقونته." : e;
+const explain = (e) => e === "NOT_RUNNING" ? "MO Downloader غير مشغّل. اضغط «تشغيل البرنامج» بالأسفل أو افتحه من أيقونته."
+  : e === "STORE_YT" ? "نسخة متجر Chrome لا تنزّل من يوتيوب (شرط المتجر). انسخ الرابط والصقه في برنامج MO Downloader مباشرة." : e;
 const usable = () => tab && /^https?:/.test(tab.url || "");
 const fmtSize = (b) => {
   if (!b) return "";

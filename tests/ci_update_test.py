@@ -40,7 +40,8 @@ data = PKG.read_bytes()
 if WIN:
     asset = "MO-Downloader-9.9-Setup.exe"
 else:
-    asset = f"MO-Downloader-9.9-mac-{'arm64' if platform.machine() == 'arm64' else 'x64'}.dmg"
+    kind = "universal" if "universal" in PKG.name else ("arm64" if platform.machine() == "arm64" else "x64")
+    asset = f"MO-Downloader-9.9-mac-{kind}.dmg"
 
 
 class H(BaseHTTPRequestHandler):

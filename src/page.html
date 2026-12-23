@@ -507,6 +507,8 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
     <section class="card">
       <h2>تحديث البرنامج</h2>
       <p class="sub" id="updMsg"></p>
+      <details id="updNotesBox" class="hidden" style="margin:6px 0"><summary style="cursor:pointer;font-weight:600">ما الجديد في هذا الإصدار</summary>
+        <div id="updNotes" class="sub" dir="auto" style="white-space:pre-wrap;margin-top:6px;line-height:1.7"></div></details>
       <div class="checks"><label><input type="checkbox" id="updAuto"> تثبيت التحديثات تلقائياً (عندما لا يكون هناك تنزيل جارٍ)</label></div>
       <div class="go"><span class="pick"></span>
         <span class="row"><button class="small" id="updCheck">البحث عن تحديث</button>
@@ -589,13 +591,21 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
       <p class="help">لا تحذف المجلد بعد التثبيت، فالمتصفح يقرأ الإضافة منه. وعند تحديث الأداة اضغط «تجهيز مجلد الإضافة» مرة أخرى ثم زر التحديث في صفحة الإضافات.</p>
       <details style="margin-top:10px">
         <summary style="cursor:pointer;font-weight:600">في Safari على الماك</summary>
-        <ol class="sub" style="margin:8px 0 0;padding-inline-start:20px;line-height:2">
-          <li>اضغط <button class="small" id="extSafari">تجهيز مجلد إضافة Safari</button> فيُنشأ مجلد <span class="ltr">MO Downloader Extension - Safari</span> (نسخة معدّلة خصيصاً لسفاري).</li>
+        <p class="sub" style="margin:8px 0 0"><b>البرنامج المثبّت من ملف dmg (2.8 وما بعده):</b> الإضافة موجودة داخله، فلا تحتاج مجلداً.</p>
+        <ol class="sub" style="margin:6px 0 0;padding-inline-start:20px;line-height:2">
+          <li>انقل MO Downloader إلى مجلد «التطبيقات» وافتحه مرة واحدة.</li>
           <li>في Safari: الإعدادات ← متقدم ← فعّل «إظهار ميزات مطوّري الويب».</li>
-          <li>من قائمة «تطوير» اختر «إعدادات المطوّر…» ثم «إضافة امتداد مؤقت…» واختر مجلد سفاري.</li>
-          <li>في الإعدادات ← الامتدادات: فعّل MO Downloader، ثم «تعديل مواقع الويب» واجعل «مواقع الويب الأخرى» على «السماح». بدون هذا لا تستطيع الإضافة الوصول إلى البرنامج.</li>
+          <li>من قائمة «تطوير» اختر «السماح بالامتدادات غير الموقّعة».</li>
+          <li>الإعدادات ← الامتدادات: فعّل MO Downloader، ثم «تعديل مواقع الويب» واجعل «مواقع الويب الأخرى» على «السماح».</li>
         </ol>
-        <p class="help">سفاري يحذف الامتداد المؤقت عند إغلاقه أو بعد ٢٤ ساعة، فتكرر الخطوة ٣. وفي سفاري لا يتوفر «تمرير تنزيلات المتصفح» لأن سفاري لا يسمح للإضافات بذلك.</p>
+        <p class="help">أبل تطلب الخطوة ٣ عند كل فتح لسفاري للبرامج غير الموقّعة بحساب مطوّر مدفوع. الإضافة نفسها تبقى مثبّتة ولا تُحذف.
+          وفي سفاري لا يتوفر «تمرير تنزيلات المتصفح»، ويطلب سفاري الإذن قبل فتح البرنامج.</p>
+        <p class="sub" style="margin:10px 0 0"><b>نسخة بايثون:</b> إضافة مؤقتة من مجلد.</p>
+        <ol class="sub" style="margin:6px 0 0;padding-inline-start:20px;line-height:2">
+          <li>اضغط <button class="small" id="extSafari">تجهيز مجلد إضافة Safari</button> فيُنشأ مجلد <span class="ltr">MO Downloader Extension - Safari</span>.</li>
+          <li>من قائمة «تطوير» اختر «إعدادات المطوّر…» ثم «إضافة امتداد مؤقت…» واختر مجلد سفاري.</li>
+        </ol>
+        <p class="help">سفاري يحذف الامتداد المؤقت عند إغلاقه أو بعد ٢٤ ساعة، فتكرر الخطوة.</p>
       </details>
     </section>
 
@@ -1191,6 +1201,10 @@ function updUI(u) {
   $("updMsg").textContent = u.msg || ("الإصدار الحالي " + (S.status ? S.status.app : "") +
     (lu && lu.to ? " · آخر تحديث: من " + lu.from + " إلى " + lu.to + (lu.auto ? " (تلقائياً)" : "") : ""));
   $("updInstall").classList.toggle("hidden", u.state !== "ready");
+  const notes = (u.notes || "").replace(/\*\*/g, "").replace(/`/g, "").replace(/^#+\s*/gm, "").trim();
+  const newer = ["available", "downloading", "ready", "installing"].includes(u.state);
+  $("updNotesBox").classList.toggle("hidden", !(newer && notes));
+  if (newer && notes) $("updNotes").textContent = notes;
   $("updCheck").disabled = ["checking", "downloading", "installing"].includes(u.state);
   if (["checking", "downloading", "installing"].includes(u.state)) setTimeout(loadStatus, 1500);
 }

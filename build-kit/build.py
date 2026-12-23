@@ -19,6 +19,7 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent
 ROOT = KIT.parent
+sys.path.insert(0, str(KIT))
 APP = ROOT / "app" / "mo_downloader.py"
 ICO = ROOT / "app" / "mo_downloader.ico"
 ICNS = KIT / "AppIcon.icns"
@@ -121,22 +122,12 @@ def main():
                   CFBundleURLTypes=[{"CFBundleURLName": "MO Downloader", "CFBundleURLSchemes": ["mo-downloader"]}])
         with open(info, "wb") as f:
             plistlib.dump(pl, f)
-        # ad-hoc sign every executable inside (ffmpeg, deno, libraries), then the app (required on Apple Silicon)
-        magics = {b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce"}
-        for f in app.rglob("*"):
-            if f.is_file() and not f.is_symlink():
-                with open(f, "rb") as fh:
-                    if fh.read(4) in magics:
-                        os.chmod(f, f.stat().st_mode | 0o755)
-                        subprocess.call(["codesign", "--force", "--sign", "-", str(f)])
-        run("codesign", "--force", "--sign", "-", app)
-        stage = WORK / "dmg"
-        stage.mkdir()
-        shutil.copytree(app, stage / app.name, symlinks=True)
-        os.symlink("/Applications", stage / "Applications")
+        import macpack
+        if os.environ.get("MO_SAFARI", "1") == "1":
+            macpack.embed_safari(app, WORK / "safari")   # the Safari extension inside the app
+        macpack.sign_app(app)
         dmg = DIST / f"MO-Downloader-{versions['app']}-mac-{ARCH}.dmg"
-        dmg.unlink(missing_ok=True)
-        run("hdiutil", "create", "-volname", NAME, "-srcfolder", stage, "-ov", "-format", "UDZO", dmg)
+        macpack.make_dmg(app, dmg)
         print("\nDONE:", dmg)
     else:
         t = shutil.make_archive(str(DIST / f"MO-Downloader-{versions['app']}-linux-{ARCH}"), "gztar", out, NAME)

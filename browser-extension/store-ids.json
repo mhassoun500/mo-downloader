@@ -1,0 +1,5 @@
+{
+  "_note": "After the extension is published, put the ID each store gives it here (Chrome Web Store, Edge Add-ons), so the app's helper starts the app for the store copy too. The copy loaded from the app's folder keeps its fixed ID.",
+  "chrome": [],
+  "edge": []
+}

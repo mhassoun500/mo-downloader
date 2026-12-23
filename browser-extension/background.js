@@ -138,7 +138,16 @@ async function netscapeCookies(url) {
 const sameHost = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch (e) { return false; } };
 
 // one entry point for every kind of download: page (yt-dlp), media (a stream caught on the page), file
+// The Chrome Web Store copy does not download from YouTube (store policy); store.json is only in that package.
+const YT_RE = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(\/|$)/i;
+const STORE = fetch(ext.runtime.getURL("store.json")).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+async function storeAllows(...urls) {
+  const s = await STORE;
+  return !(s.block_youtube && urls.some((u) => YT_RE.test(u || "")));
+}
+
 async function send(job, tabId) {
+  if (!(await storeAllows(job.url, job.page, job.referer))) throw new Error("STORE_YT");
   if (!(await ensureApp())) throw new Error("NOT_RUNNING");
   const body = { ua: navigator.userAgent, ...job };
   if (job.kind === "page" && tabId != null && tabId >= 0 && !job.alt_streams) {

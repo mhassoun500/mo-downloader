@@ -129,6 +129,25 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python tests/win_open_test.py "build-tmp/dist/MO Downloader/MO Downloader.exe"
 
+      - name: Safari extension inside the app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          APP="build-tmp/dist/MO Downloader.app"
+          X="$(ls -d "$APP"/Contents/PlugIns/*.appex | head -1)"
+          test -n "$X" || { echo "no Safari extension in the app"; exit 1; }
+          echo "extension: $X"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$X/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$X/Contents/Info.plist"
+          lipo -archs "$X/Contents/MacOS/"*
+          codesign -d --entitlements - "$X" 2>&1 | tee "$RUNNER_TEMP/ent.txt"
+          grep -q "app-sandbox" "$RUNNER_TEMP/ent.txt" || { echo "the extension lost its sandbox rights"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          find "$X" -name manifest.json | head -1 | xargs grep -q '"MO Downloader"'
+          pluginkit -a "$X"
+          sleep 2
+          pluginkit -m -v -p com.apple.Safari.web-extension | tee "$RUNNER_TEMP/pk.txt"
+          grep -q "local.mo.downloader" "$RUNNER_TEMP/pk.txt" || { echo "macOS did not register the Safari extension"; exit 1; }
+
       - name: Browser helper (native messaging) answers and starts the app
         shell: bash
         run: |
@@ -217,6 +236,84 @@ jobs:
             dist/*.zip
           if-no-files-found: error
 
+  mac-universal:
+    # one Mac file for both processors: the Apple Silicon and Intel builds joined into a universal app
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: MO-Downloader-macos-latest
+          path: dl/arm
+      - uses: actions/download-artifact@v4
+        with:
+          name: MO-Downloader-macos-15-intel
+          path: dl/intel
+      - name: Join the two builds
+        run: python build-kit/make_universal.py "$(ls dl/arm/*-mac-arm64.dmg)" "$(ls dl/intel/*-mac-x64.dmg)"
+      - name: Check the universal app (Apple Silicon)
+        run: |
+          APP="build-tmp/universal/MO Downloader.app"
+          lipo -archs "$APP/Contents/MacOS/MO Downloader"
+          codesign --verify --deep --strict "$APP"
+          ls "$APP/Contents/PlugIns" || true
+          "$APP/Contents/MacOS/MO Downloader" --engine-check "$RUNNER_TEMP/engines.json" || true
+          cat "$RUNNER_TEMP/engines.json"
+          python -c "import json,sys; e=json.load(open(sys.argv[1])); assert e['yt_dlp'] and e['gallery_dl'] and e['impersonate'] and e['ffmpeg'], e; print('engines OK')" "$RUNNER_TEMP/engines.json"
+          export MO_SELFTEST="$RUNNER_TEMP/selftest.txt" MD_PORT=8899
+          "$APP/Contents/MacOS/MO Downloader" & PID=$!
+          for i in $(seq 1 150); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          cat "$MO_SELFTEST"; grep -q "^OK" "$MO_SELFTEST"
+      - name: Automatic update with the universal file
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/ci_update_test.py "$(ls dist/*-mac-universal.dmg)" "build-tmp/universal/MO Downloader.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MO-Downloader-mac-universal
+          retention-days: 7
+          path: dist/*-mac-universal.dmg
+          if-no-files-found: error
+      - name: Attach to the Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*-mac-universal.dmg
+
+  mac-universal-intel:
+    # the same universal file must run on an Intel Mac too
+    needs: mac-universal
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: MO-Downloader-mac-universal
+          path: dl
+      - name: Run the universal app on Intel
+        run: |
+          uname -m
+          M="$RUNNER_TEMP/m"; mkdir -p "$M"
+          hdiutil attach -nobrowse -readonly -mountpoint "$M" "$(ls dl/*.dmg)"
+          ditto "$M/MO Downloader.app" "$RUNNER_TEMP/MO Downloader.app"
+          APP="$RUNNER_TEMP/MO Downloader.app"
+          "$APP/Contents/MacOS/MO Downloader" --engine-check "$RUNNER_TEMP/engines.json" || true
+          cat "$RUNNER_TEMP/engines.json"
+          python -c "import json,sys; e=json.load(open(sys.argv[1])); assert e['yt_dlp'] and e['gallery_dl'] and e['impersonate'] and e['ffmpeg'], e; print('engines OK on Intel')" "$RUNNER_TEMP/engines.json"
+          export MO_SELFTEST="$RUNNER_TEMP/selftest.txt" MD_PORT=8899
+          "$APP/Contents/MacOS/MO Downloader" & PID=$!
+          for i in $(seq 1 150); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true
+          cat "$MO_SELFTEST"; grep -q "^OK" "$MO_SELFTEST"
+
   tests:
     # end-to-end tests against a local test site: attempt chain, impersonation, gallery engine, live recording,
     # caught streams, error report (tests/run_tests.py)
@@ -244,3 +341,37 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python src/make.py app/mo_downloader.py
       - run: python tests/ext_test.py
+      - name: Store packages of the extension (Chrome, Edge, Firefox) + Mozilla's checker
+        run: |
+          python build-kit/package_extension.py
+          npm install -g web-ext >/dev/null 2>&1
+          mkdir -p "$RUNNER_TEMP/ff" && unzip -q dist/*-firefox.zip -d "$RUNNER_TEMP/ff"
+          web-ext lint --source-dir "$RUNNER_TEMP/ff" --warnings-as-errors
+          python - <<'PY'
+          import json, zipfile, glob
+          for f in glob.glob("dist/*-Extension-*.zip"):
+              z = zipfile.ZipFile(f); m = json.loads(z.read("manifest.json"))
+              assert "key" not in m, f
+              names = z.namelist()
+              if f.endswith("-chrome.zip"):
+                  assert json.loads(z.read("store.json"))["block_youtube"] is True
+                  assert any("youtube" in x for c in m["content_scripts"] for x in c.get("exclude_matches", [])), "chrome: YouTube not excluded"
+              else:
+                  assert "store.json" not in names, f
+              print("OK", f, m["version"])
+          PY
+          V=$(cat VERSION); git archive --format=zip --prefix="MO Downloader $V/" -o "dist/MO-Downloader-$V.zip" HEAD
+          python build-kit/release_notes.py "$V" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MO-Downloader-extension-and-source
+          retention-days: 7
+          path: dist/*.zip
+      - name: Arabic notes, store packages and the Python version on the Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: ${{ runner.temp }}/notes.md
+          files: dist/*.zip

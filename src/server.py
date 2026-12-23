@@ -2453,13 +2453,19 @@ UPDATE = {"state": "", "msg": "", "latest": None, "file": None, "notes": "", "pa
 
 
 def _asset_for_me(assets):
+    """The release file for this computer, in order of preference (the universal Mac file first)."""
     import platform
-    want = ("-Setup.exe",) if SYSTEM == "Windows" and FROZEN else \
-        (("-mac-arm64.dmg",) if platform.machine() == "arm64" else ("-mac-x64.dmg",)) if SYSTEM == "Darwin" and FROZEN else \
-        (".zip",)
-    for a in assets or []:
-        if any(str(a.get("name", "")).endswith(w) for w in want) and "full" not in a.get("name", ""):
-            return a
+    if SYSTEM == "Windows" and FROZEN:
+        want = ("-Setup.exe",)
+    elif SYSTEM == "Darwin" and FROZEN:
+        want = ("-mac-universal.dmg", "-mac-arm64.dmg" if platform.machine() == "arm64" else "-mac-x64.dmg")
+    else:
+        want = (".zip",)  # the Python version: MO-Downloader-X.Y.zip (not the extension's store packages)
+    names = [(str(a.get("name", "")), a) for a in assets or []]
+    for w in want:
+        for n, a in names:
+            if n.endswith(w) and n.startswith("MO-Downloader-") and "Extension" not in n and "full" not in n:
+                return a
     return None
 
 
@@ -3051,6 +3057,19 @@ def set_autostart(on):
 
 
 # ---------------------------------------------------------------- misc
+def extension_ids():
+    """The fixed ID of the extension loaded from the app's folder, plus the IDs the stores gave it (store-ids.json)."""
+    ids = [EXT_ID_CHROME]
+    src = extension_source()
+    try:
+        extra = json.loads((src / "store-ids.json").read_text(encoding="utf-8")) if src else {}
+        for k in ("chrome", "edge"):
+            ids += [str(x) for x in extra.get(k) or [] if re.fullmatch(r"[a-p]{32}", str(x))]
+    except (OSError, ValueError):
+        pass
+    return list(dict.fromkeys(ids))
+
+
 def native_host_path():
     """The program the browser starts to talk to the app. The installed app answers itself; the Python version
     gets a small launcher script."""
@@ -3084,7 +3103,7 @@ def register_native_host():
     try:
         path = native_host_path()
         chrome = {"name": NATIVE_HOST, "description": APP_NAME, "path": path, "type": "stdio",
-                  "allowed_origins": [f"chrome-extension://{EXT_ID_CHROME}/"]}
+                  "allowed_origins": [f"chrome-extension://{i}/" for i in extension_ids()]}
         firefox = {"name": NATIVE_HOST, "description": APP_NAME, "path": path, "type": "stdio",
                    "allowed_extensions": [EXT_ID_FIREFOX]}
         done = []
