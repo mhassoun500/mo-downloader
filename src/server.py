@@ -1757,6 +1757,8 @@ def build_download_opts(req, job, logger):
     opts["format"] = fmt
     if req.get("playlist") and req.get("items"):
         opts["playlist_items"] = check_items(req["items"])
+    elif req.get("first_only"):  # the browser extension's «only one video from a page»
+        opts["playlist_items"] = "1"
 
     # --- clip (feature: download only part of the video)
     start, end = parse_time(req.get("clip_start")), parse_time(req.get("clip_end"))
@@ -4485,6 +4487,8 @@ def ext_download(req):
     }
     if kind == "media":
         r["name"] = req.get("title") or "video"
+    if req.get("first_only") and kind == "page" and not r["playlist"]:
+        r["first_only"] = True
     q = {"best": "أفضل جودة", "audio": "صوت MP3"}.get(preset, f"{preset}p")
     lab = ("من المتصفح · بث ملتقط · " if kind == "media" else "من المتصفح · ") + q
     return {"id": new_job(r, label=lab, source="ext", source_label="من المتصفح")}

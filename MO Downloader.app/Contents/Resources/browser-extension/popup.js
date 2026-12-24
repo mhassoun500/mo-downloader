@@ -1,7 +1,7 @@
 const ext = globalThis.browser ?? chrome;
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = {
-  capture: false, videoButton: true, imageButton: true, sendCookies: true,
+  sniff: true, allVideos: true, capture: false, videoButton: true, imageButton: true, sendCookies: true,
   captureMinMB: 2,
   captureExts: "mp4 mkv webm mov avi m4v ts mp3 m4a aac flac wav ogg opus zip rar 7z iso dmg exe msi apk",
   captureSkip: "",
@@ -37,6 +37,7 @@ async function refreshStatus() {
     $("media").textContent = "";
     $("media").append(el("div", "empty", "التقاط الفيديو من الصفحة غير متاح في هذا المتصفح."));
     $("clearMedia").style.display = "none";
+    $("o-sniff").closest("label").style.display = "none";
     sniffOff = true;
   }
   $("dot").className = "dot " + (running ? "on" : "off");
@@ -164,7 +165,7 @@ async function go(preset) {
     if (!box) continue;
     if (typeof DEFAULTS[k] === "boolean") {
       box.checked = !!opts[k];
-      box.onchange = () => { ext.storage.local.set({ [k]: box.checked }); if (k === "capture") showCapture(); };
+      box.onchange = () => { ext.storage.local.set({ [k]: box.checked }); if (k === "capture") showCapture(); if (k === "sniff") showSniff(); };
     } else {
       box.value = opts[k];
       box.onchange = () => ext.storage.local.set({ [k]: typeof DEFAULTS[k] === "number" ? Math.max(0, +box.value || 0) : box.value.trim() });
@@ -172,6 +173,8 @@ async function go(preset) {
   }
   const showCapture = () => { $("captureOpts").style.display = $("o-capture").checked ? "" : "none"; };
   showCapture();
+  const showSniff = () => { $("mediaBox").style.display = $("o-sniff").checked ? "" : "none"; qualities.clear(); };
+  showSniff();
 
   await refreshStatus();
   await refreshMedia();

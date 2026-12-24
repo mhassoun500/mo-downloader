@@ -183,6 +183,43 @@ async def main_async(app, home):
         rt.check("embedded player and page video found", "EMBED" in kinds, str(kinds))
         f = await msg({"type": "formats", "tabId": t1, "url": hls.get("url")})
         rt.check("qualities of a caught stream", f.get("heights") == [720, 360], str(f)[:150])
+        # --- «collect the videos of each page» switched off, then on again (the first tab keeps what it needs below)
+        badge = lambda t: pop.evaluate(f"() => chrome.action.getBadgeText({{tabId: {t}}})")  # noqa: E731
+        n_on = await badge(t2)
+        await pop.reload()
+        await pop.wait_for_timeout(600)
+        await pop.uncheck("#o-sniff")
+        await pop.wait_for_timeout(700)
+        gone = (await msg({"type": "media", "tabId": t2}))["media"]
+        await em.reload()
+        await em.wait_for_timeout(3500)
+        off = (await msg({"type": "media", "tabId": t2}))["media"]
+        n_off, hidden = await badge(t2), not await pop.is_visible("#media")
+        rt.check("collecting can be switched off: no list, no number on the icon", n_on not in ("", "0") and not gone and not off
+                 and not n_off and hidden, f"badge {n_on!r} → {n_off!r} · {len(gone)} · {len(off)} · hidden={hidden}")
+        await pop.check("#o-sniff")
+        await em.wait_for_timeout(1500)
+        back = (await msg({"type": "media", "tabId": t2}))["media"]
+        rt.check("…and on again, without reloading the page", bool(back) and await pop.is_visible("#media"), str(len(back)))
+        await pg.reload()
+        await pg.wait_for_timeout(2500)
+
+        # --- one click on a page with several videos: all of them, or only the first when the option is off
+        counts = {}
+        for on in (False, True):
+            await (pop.check if on else pop.uncheck)("#o-allVideos")
+            await pop.wait_for_timeout(300)
+            r = await msg({"type": "download", "tabId": t2, "url": SITE + "/list/four.html", "title": "Four", "preset": "360",
+                           "page": SITE + "/list/four.html"})
+            for _ in range(120):
+                j = app.job(r["id"])
+                if j["status"] in ("done", "error"):
+                    break
+                await pop.wait_for_timeout(250)
+            counts[on] = (j["status"], j.get("done_count"))
+        rt.check("a page with several videos: only the first when the option is off", counts == {False: ("done", 1), True: ("done", 4)},
+                 str(counts))
+
         before = {j["id"] for j in app.api("/api/jobs")["jobs"]}
         await msg({"type": "download", "tabId": t1, "url": SITE + "/pages/player.html", "title": "Hidden Player Page",
                    "preset": "best", "page": SITE + "/pages/player.html"})

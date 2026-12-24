@@ -4,6 +4,8 @@ const PORTS = Array.from({ length: 10 }, (_, i) => 8765 + i); // the same ten po
 const NATIVE = "com.mo.downloader"; // helper registered by the app: starts it without the browser's "Open?" prompt
 const HEADERS = { "X-MO-Ext": "1", "Content-Type": "application/json" };
 const DEFAULTS = {
+  sniff: true, // collect the videos found on each page (the popup's list and the number on the icon)
+  allVideos: true, // a page with several videos: one click downloads them all (off: only its first video)
   capture: false, videoButton: true, imageButton: true, sendCookies: true,
   // which browser downloads go to the app (when "capture" is on)
   captureMinMB: 2,
@@ -157,6 +159,7 @@ async function send(job, tabId) {
     body.alt_streams = pick.filter((m) => m.url !== job.url).slice(0, 4)
       .map((m) => ({ url: m.url, headers: m.headers || { Referer: m.page || job.url }, title: m.title || job.title || "" }));
   }
+  if (job.kind === "page" && (await options()).allVideos === false) body.first_only = true;
   body.cookies = await netscapeCookies(job.url);
   if (job.page && !sameHost(job.page, job.url)) body.page_cookies = await netscapeCookies(job.page);
   const res = await call("api/ext/download", body);
@@ -196,6 +199,16 @@ function withTab(tabId, fn) {
   tabLocks.set(tabId, next.catch(() => {}));
   return next;
 }
+
+// «collect the videos of each page» can be switched off: then nothing is collected, and what was there is forgotten
+let sniffing = options().then((o) => o.sniff !== false, () => true);
+if (has(ext, "storage", "onChanged")) ext.storage.onChanged.addListener(async (ch) => {
+  if (!ch.sniff) return;
+  sniffing = Promise.resolve(ch.sniff.newValue !== false);
+  if (ch.sniff.newValue !== false) return;
+  const tabs = await ext.tabs.query({}).catch(() => []);
+  for (const t of tabs) withTab(t.id, () => saveMedia(t.id, []));
+});
 
 async function mediaFor(tabId) {
   if (found.has(tabId)) return found.get(tabId);
@@ -255,6 +268,7 @@ ext.webRequest.onHeadersReceived.addListener(
     const c = classify(d.url, d.responseHeaders, d.statusCode);
     if (!c) return;
     withTab(d.tabId, async () => {
+      if (!(await sniffing)) return;
       const list = await mediaFor(d.tabId);
       const bare = d.url.split("#")[0];
       if (list.some((m) => m.url === bare)) return;
@@ -348,6 +362,7 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (tabId == null || tabId < 0) return { ok: false };
         const frame = sender.url || "", top = (sender.tab && sender.tab.url) || "";
         await withTab(tabId, async () => {
+          if (!(await sniffing)) return;
           const list = await mediaFor(tabId);
           for (const it of (msg.items || []).slice(0, 20)) {
             if (!/^https?:/.test(it.url || "") || it.url === top || list.some((m) => m.url === it.url)) continue;

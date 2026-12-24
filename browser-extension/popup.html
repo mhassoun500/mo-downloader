@@ -68,11 +68,15 @@
   </div>
   <div class="msg" id="msg"></div>
 
+  <div id="mediaBox">
   <h4><span>فيديوهات التُقطت من هذه الصفحة</span><button class="mini" id="clearMedia" title="مسح القائمة">مسح</button></h4>
   <div class="media" id="media"><div class="empty">شغّل الفيديو في الصفحة وسيظهر هنا.</div></div>
+  </div>
 
   <h4><span>الإعدادات</span></h4>
   <div class="opts">
+    <label title="عند إيقافها لا تجمع الإضافة أي ملف من الصفحات، وتختفي القائمة والرقم على الأيقونة"><input type="checkbox" id="o-sniff"> جمع كل الفيديوهات المحتملة من الصفحة</label>
+    <label title="عند إيقافها تنزّل الضغطة الواحدة أول فيديو في الصفحة فقط. قوائم تشغيل يوتيوب لا تتأثر"><input type="checkbox" id="o-allVideos"> تنزيل كل فيديوهات الصفحة بضغطة واحدة</label>
     <label><input type="checkbox" id="o-videoButton"> زر التنزيل فوق الفيديوهات</label>
     <label><input type="checkbox" id="o-imageButton"> زر التنزيل فوق الصور</label>
     <label><input type="checkbox" id="o-capture"> تمرير تنزيلات المتصفح إلى MO Downloader</label>

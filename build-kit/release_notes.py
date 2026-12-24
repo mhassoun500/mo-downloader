@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def section(version):
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    m = re.search(rf"^## {re.escape(version)}\b.*?$\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    m = re.search(rf"^## {re.escape(version)}(?![\d.]).*?$\n(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not m:
         return None
     return m.group(1).strip()
