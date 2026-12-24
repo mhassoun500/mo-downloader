@@ -79,6 +79,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
+        if path in ("/gdrive/download", "/gdrive/list") or path.startswith("/scl/"):
+            return self.cloud(path, head)
         if path == "/slow-count":
             import json
             return self.deny(200, json.dumps(SLOW_HITS))
@@ -121,6 +123,42 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send_file(os.path.join(base, rel), head)
         self.deny(404, "not found")
 
+    def cloud(self, path, head):
+        """Stand-ins for Google Drive and Dropbox (shared links lead to a page or to the file, depending on the case)."""
+        from urllib.parse import parse_qs, urlparse
+        q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+
+        def page(code, html):
+            body = html.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        if path == "/gdrive/list":
+            row = ('<div class="flip-entry" id="entry-%s"><div class="flip-entry-info"><a href="https://drive.google.com/%s" '
+                   'target="_blank"><div class="flip-entry-title">%s</div></a></div></div>')
+            return page(200, "<html><head><title>Shared &amp; folder</title></head><body>"
+                        + row % (1, "file/d/ZIPFILE0000000000000000001/view", "notes.zip")
+                        + row % (2, "file/d/ZIPFILE0000000000000000002/view", "second.zip")
+                        + row % (3, "drive/folders/SUBFOLDER000000000000001", "inside") + "</body></html>")
+        fid = q.get("id", "")
+        if fid.startswith("PRIVATE"):
+            return page(403, "<html>Access denied</html>")
+        if fid.startswith("QUOTA"):
+            return page(200, "<!DOCTYPE html><html><head><title>Google Drive - Quota exceeded</title></head></html>")
+        if fid.startswith("BIG") and not q.get("uuid"):  # «can't scan this file for viruses»
+            return page(200, '<html><form id="download-form" action="/gdrive/download" method="get">'
+                             '<input type="submit" value="Download anyway"><input type="hidden" name="id" value="%s">'
+                             '<input type="hidden" name="uuid" value="u&amp;1"></form></html>' % fid)
+        name = {"ZIPFILE0000000000000000002": "second.zip", "VIDEOFILE000000000000001": "clip.mp4"}.get(fid, "notes.zip")
+        if path.startswith("/scl/"):
+            if q.get("dl") != "1":
+                return page(200, "<html>Dropbox preview page</html>")
+            name = "unspecified"
+        self.disposition = 'attachment; filename="%s"' % name
+        return self.send_file(os.path.join(ROOT, "clip.mp4" if name == "clip.mp4" else "archive.bin"), head)
+
     def send_file(self, fp, head):
         if not os.path.isfile(fp):
             return self.deny(404, "not found")
@@ -137,6 +175,8 @@ class H(http.server.BaseHTTPRequestHandler):
         ctype = {".mp4": "video/mp4", ".m3u8": "application/vnd.apple.mpegurl", ".ts": "video/mp2t",
                  ".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".vtt": "text/vtt; charset=utf-8"}.get(ext, "application/octet-stream")
         self.send_header("Content-Type", ctype)
+        if getattr(self, "disposition", None):
+            self.send_header("Content-Disposition", self.disposition)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
         self.send_header("Cache-Control", "no-store")

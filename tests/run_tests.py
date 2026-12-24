@@ -73,6 +73,12 @@ def make_media(root):
                                        '</video></body></html>', encoding="utf-8")
     (root / "nomedia.html").write_text("<html><head><title>No media here</title></head><body><p>Just text.</p></body></html>",
                                        encoding="utf-8")
+    (root / "list-four.txt").write_text("clip4.mp4 clip5.mp4 clip6.mp4 clip7.mp4", encoding="utf-8")
+    (root / "archive.bin").write_bytes(bytes(range(256)) * 2000)
+    # VP9 + Opus (what sites send for the high qualities; editing programs don't like it)
+    sh(ff, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi",
+       "-i", "sine=frequency=400", "-t", "4", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
+       "-c:a", "libopus", "-shortest", str(root / "vp9.webm"))
     (root / "live").mkdir()
 
 
@@ -615,6 +621,190 @@ def run_27_tests(tmp):
         app.stop()
 
 
+def codecs(fp):
+    return subprocess.run([shutil.which("ffprobe") or "ffprobe", "-v", "error", "-show_entries",
+                           "stream=codec_name,pix_fmt", "-of", "csv=p=0", str(fp)], capture_output=True, text=True).stdout.split()
+
+
+def run_29_tests(tmp):
+    """2.9: choosing list items, «ready for editing», the queue (order, rename, move, replaced link), awake / sleep,
+    Google Drive and Dropbox."""
+    home = tmp / "home29"
+    home.mkdir()
+    slept = tmp / "slept.txt"
+    env = {"MO_SLEEP_FILE": str(slept), "MO_SLEEP_DELAY": "3", "MO_DRIVE_DL": SITE + "/gdrive/download",
+           "MO_DRIVE_LIST": SITE + "/gdrive/list", "MO_DROPBOX": SITE}
+    app = App(home, env)
+    out = home / "Downloads" / "MO Downloader"
+    names = lambda d: sorted(p.name for p in Path(d).rglob("*") if p.is_file())  # noqa: E731
+    try:
+        # --- playlist items
+        url = SITE + "/list/four.html"
+        info = app.api("/api/info", {"url": url, "playlist": True})
+        check("list: every item has its number", [e.get("n") for e in info.get("entries", [])] == [1, 2, 3, 4], str(info)[:150])
+        j = app.wait(app.api("/api/download", {"url": url, "playlist": True, "items": "1,3:4", "mode": "preset", "preset": "best",
+                                               "outdir": str(home / "pl")})["id"])
+        got = [n for n in names(home / "pl") if n.endswith(".mp4")]
+        check("list: only the ticked items are downloaded, with their own numbers",
+              j["status"] == "done" and [n[:3] for n in got] == ["001", "003", "004"], f"{j['status']} · {got} · {j.get('error')}")
+        r = app.api("/api/download", {"url": url, "playlist": True, "items": "1;rm", "mode": "preset", "preset": "best"})
+        check("list: a wrong choice is refused", "error" in r, str(r)[:100])
+
+        # --- ready for editing
+        j = app.wait(app.api("/api/download", {"url": SITE + "/files/vp9.webm", "mode": "preset", "preset": "best",
+                                               "container": "edit"})["id"])
+        c = codecs(j["file"]) if j.get("file") else []
+        check("editing: VP9 + Opus converted to H.264 + AAC in MP4", j["status"] == "done" and j["file"].endswith(".mp4")
+              and "h264,yuv420p" in c and "aac" in "".join(c) and duration(j["file"]) > 3.5, f"{c} · {j.get('file')} · {j.get('error')}")
+        check("editing: nothing is left next to it", not [n for n in names(out) if ".edit." in n or n.endswith(".webm")], str(names(out)))
+        j = app.wait(app.api("/api/download", {"url": SITE + "/files/clip.mp4", "mode": "preset", "preset": "best",
+                                               "container": "edit"})["id"])
+        v = lambda f: subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-i", str(f), "-map", "0:v:0", "-c", "copy",  # noqa: E731
+                                      "-f", "md5", "-"], capture_output=True, text=True).stdout
+        check("editing: a file that is already fine is not converted again", j["status"] == "done"
+              and v(j["file"]) == v(tmp / "site" / "clip.mp4"), str(j.get("error")))
+        r = app.api("/api/tool", {"tool": "edit", "input": j["file"]})
+        check("editing tool: says when a file is already ready", "جاهز" in r.get("error", ""), str(r)[:120])
+        shutil.copy(tmp / "site" / "vp9.webm", out / "mine.webm")
+        j = app.wait(app.api("/api/tool", {"tool": "edit", "input": str(out / "mine.webm")})["id"])
+        check("editing tool: converts a file on disk", j["status"] == "done" and "h264,yuv420p" in codecs(j["file"]), str(j.get("error")))
+
+        # --- the queue: awake, order, rename and move while downloading
+        app.api("/api/settings", {"max_parallel": 1})
+        dl = lambda f, **k: app.api("/api/download", {"url": SITE + f, "mode": "preset", "preset": "best", **k})["id"]  # noqa: E731
+        first = dl("/slow/big.mp4")
+        a, b, c3 = dl("/files/clip4.mp4"), dl("/files/clip5.mp4"), dl("/files/clip6.mp4")
+        app.wait(first, 20, ("downloading",))
+        time.sleep(1.5)
+        check("awake while downloading", app.api("/api/status")["awake"] is True, "")
+        check("reorder: a running download stays where it is", "error" in app.api("/api/reorder", {"id": first, "before": a}), "")
+        app.api("/api/reorder", {"id": c3, "before": a})
+        app.api("/api/reorder", {"id": a, "before": None})
+        order = [x["id"] for x in app.api("/api/jobs")["jobs"]][:4]
+        check("the list shows the queue in its real order", order == [first, c3, b, a], str(order))
+        moved = home / "moved here"
+        app.api("/api/rename", {"id": first, "name": "اسم جديد: للفيديو"})
+        r = app.api("/api/move", {"id": first, "outdir": str(moved)})
+        check("rename / move are accepted while downloading", r.get("ok") and r.get("now") is False
+              and app.job(first)["new_name"], str(r))
+        j = app.wait(first)
+        check("…and applied when it finishes", j["status"] == "done" and Path(j["file"]).parent == moved
+              and Path(j["file"]).name == "اسم جديد_ للفيديو.mp4" and os.path.exists(j["file"]), f"{j.get('file')} · {j.get('error')}")
+        for i in (a, b, c3):
+            app.wait(i)
+        st = {i: app.job(i)["started"] for i in (a, b, c3)}
+        check("downloads start in the new order", st[c3] < st[b] < st[a], str(st))
+        h = app.api("/api/history?q=" + urllib.parse.quote("اسم جديد"))["items"]
+        check("the history knows the new name and place", len(h) == 1 and h[0]["file"] == j["file"], str(h)[:200])
+        srt = Path(app.job(a)["file"]).with_suffix(".en.srt")
+        srt.write_text("1", encoding="utf-8")
+        r = app.api("/api/rename", {"id": a, "name": "after.mp4"})
+        f = app.job(a)["file"]
+        check("rename a finished file (its subtitles too)", r.get("now") and Path(f).name == "after.mp4" and os.path.exists(f)
+              and Path(f).with_name("after.en.srt").exists() and not srt.exists(), f)
+        r = app.api("/api/rename", {"id": b, "name": "after"})
+        check("an existing name is never overwritten", Path(app.job(b)["file"]).name == "after (2).mp4", app.job(b)["file"])
+        check("an empty name is refused", "error" in app.api("/api/rename", {"id": b, "name": "  "}), "")
+        time.sleep(2.5)
+        check("not kept awake when nothing is downloading", app.api("/api/status")["awake"] is False, "")
+
+        # --- replacing the link
+        jid = dl("/files/gone.mp4", title="gone")
+        j = app.wait(jid)
+        r = app.api("/api/swap", {"id": jid, "url": SITE + "/files/clip7.mp4"})
+        j2 = app.wait(jid)
+        check("a failed download works with a new link", j["status"] == "error" and r.get("ok") and j2["status"] == "done"
+              and os.path.exists(j2["file"]) and not j2.get("error"), f"{j['status']} → {j2['status']} · {j2.get('error')}")
+        fj = app.api("/api/download", {"url": SITE + "/slow/big.mp4", "kind": "file"})["id"]
+        app.wait(fj, 20, ("downloading",))
+        time.sleep(4)
+        app.api("/api/pause", {"id": fj})
+        p = app.wait(fj)
+        app.api("/api/swap", {"id": fj, "url": SITE + "/slow/big.mp4?token=new"})
+        q = app.wait(fj, 20, ("downloading", "done"))
+        check("…without starting over", (q.get("percent") or 0) >= (p.get("percent") or 100) - 15, f"{p.get('percent')} → {q.get('percent')}")
+        j = app.wait(fj)
+        same = j.get("file") and Path(j["file"]).read_bytes() == (tmp / "site" / "big.mp4").read_bytes()
+        check("a paused file continues from a new link and is complete", p["status"] == "paused" and j["status"] == "done" and same
+              and Path(j["file"]).name == "big.mp4", f"{p['status']} {p.get('percent')} → {j['status']} · {j.get('file')} · {j.get('error')}")
+        fj = app.api("/api/download", {"url": SITE + "/slow/big.mp4", "kind": "file", "outdir": str(home / "other")})["id"]
+        app.wait(fj, 20, ("downloading",))
+        time.sleep(4)
+        app.api("/api/pause", {"id": fj})
+        app.wait(fj)
+        app.api("/api/swap", {"id": fj, "url": SITE + "/files/clip.mp4"})
+        j = app.wait(fj)
+        same = j.get("file") and Path(j["file"]).read_bytes() == (tmp / "site" / "clip.mp4").read_bytes()
+        check("a new link to a different file never mixes the two", j["status"] == "done" and same, f"{j['status']} · {j.get('error')}")
+
+        # --- Google Drive and Dropbox
+        zipdata = (tmp / "site" / "archive.bin").read_bytes()
+        gd = "https://drive.google.com/file/d/{}/view?usp=sharing"
+        info = app.api("/api/info", {"url": gd.format("ZIPFILE0000000000000000001")})
+        check("Drive: a file that isn't a video is recognised", info.get("type") == "file" and info.get("name") == "notes.zip"
+              and info.get("size") == len(zipdata), str(info)[:200])
+        for label, fid in (("a file", "ZIPFILE0000000000000000001"), ("the «can't scan for viruses» page", "BIGFILE0000000000000000001")):
+            j = app.wait(app.api("/api/download", {"url": gd.format(fid), "mode": "preset", "preset": "best"})["id"])
+            check(f"Drive: {label}", j["status"] == "done" and Path(j["file"]).read_bytes() == zipdata, f"{j['status']} · {j.get('error')}")
+        for label, fid, word in (("a private file is explained", "PRIVATE0000000000000000001", "خاص"),
+                                 ("the daily limit is explained", "QUOTA000000000000000000001", "حد التنزيل")):
+            j = app.wait(app.api("/api/download", {"url": gd.format(fid), "kind": "file"})["id"])
+            check(f"Drive: {label}", j["status"] == "error" and word in (j.get("error") or ""), (j.get("error") or "")[:120])
+        fold = "https://drive.google.com/drive/folders/FOLDER00000000000000000001?usp=sharing"
+        info = app.api("/api/info", {"url": fold})
+        check("Drive: a folder is listed", info.get("title") == "Shared & folder" and [e["title"] for e in info["entries"]]
+              == ["notes.zip", "second.zip"] and info.get("subfolders") == 1, str(info)[:200])
+        r = app.api("/api/download", {"url": fold, "playlist": True, "items": "2", "outdir": str(home / "gd")})
+        j = app.wait(r["id"])
+        check("Drive: only the ticked files of a folder", r.get("count") == 1 and j["status"] == "done"
+              and names(home / "gd") == ["second.zip"], f"{r} · {names(home / 'gd')} · {j.get('error')}")
+        r = app.api("/api/batch", {"urls": fold, "preset": "best", "outdir": str(home / "gd2")})
+        for _ in range(60):
+            if len(names(home / "gd2")) == 2 and not app.api("/api/ping")["busy"]:
+                break
+            time.sleep(0.5)
+        check("Drive: a folder among several links brings all its files", names(home / "gd2") == ["notes.zip", "second.zip"],
+              str(names(home / "gd2")))
+        j = app.wait(app.api("/api/download", {"url": "https://www.dropbox.com/scl/fi/abc123def/My%20Report.pdf?rlkey=k1&dl=0",
+                                               "mode": "preset", "preset": "best"})["id"])
+        check("Dropbox: a shared file under its own name", j["status"] == "done" and Path(j["file"]).name == "My Report.pdf"
+              and Path(j["file"]).read_bytes() == zipdata, f"{j['status']} · {j.get('file')} · {j.get('error')}")
+
+        # --- sleep when done: once, only after real work, and it can be stopped
+        app.api("/api/when_done", {"action": "sleep"})
+        time.sleep(5)
+        check("sleep: nothing happens without a download", not slept.exists(), "")
+        app.wait(dl("/files/clip.mp4", title="s1"))
+        for _ in range(20):
+            if app.api("/api/jobs")["sleep_in"] is not None:
+                break
+            time.sleep(0.3)
+        counting = app.api("/api/jobs")["sleep_in"] is not None
+        app.api("/api/when_done", {"action": ""})
+        time.sleep(5)
+        check("sleep: a countdown that can be stopped", counting and not slept.exists(), f"counting={counting}")
+        app.api("/api/when_done", {"action": "sleep"})
+        app.wait(dl("/files/clip2.mp4", title="s2"))
+        time.sleep(7)
+        check("sleep: after everything has finished, once", slept.exists() and app.api("/api/jobs")["when_done"] == "", "")
+
+        # --- order and new names survive a crash
+        x, y = dl("/slow/big.mp4", outdir=str(home / "q1")), dl("/files/clip4.mp4", outdir=str(home / "q2"))
+        z = dl("/files/clip5.mp4", outdir=str(home / "q3"))
+        app.api("/api/reorder", {"id": z, "before": y})
+        app.api("/api/rename", {"id": y, "name": "kept name"})
+        time.sleep(4)
+        app.kill()
+        app = App(home, env)
+        ids = [q["id"] for q in app.api("/api/jobs")["jobs"]]
+        j = app.wait(y)
+        check("order and new names survive closing the app", ids.index(z) < ids.index(y)
+              and Path(j.get("file") or "x").name == "kept name.mp4", f"{j['status']} · {j.get('file')} · {j.get('error')}")
+        app.wait(x)
+    finally:
+        app.stop()
+
+
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="mo-tests-"))
     site_root, home = tmp / "site", tmp / "home"
@@ -704,6 +894,7 @@ def main():
 
         run_26_tests(app, home, tmp)
         run_27_tests(tmp)
+        run_29_tests(tmp)
 
         if NETWORK:
             # 8) a public image album: the first engine finds nothing, the gallery engine downloads the files

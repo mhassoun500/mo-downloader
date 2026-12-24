@@ -102,6 +102,11 @@ td.ltr{text-align:right}
 .badge{font-size:11.5px;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--muted)}
 .badge.ok{background:var(--accent-soft);color:var(--accent)}
 .empty{color:var(--muted);font-size:14px}
+.plist label{display:flex;gap:8px;align-items:center;flex:1;min-width:0;cursor:pointer}
+.plist label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist div.off label span{opacity:.55}
+.grip{cursor:grab;color:var(--muted);font-size:18px;line-height:1.4;user-select:none;padding:0 2px;flex:none}
+.item.drag{opacity:.4} .item.over{box-shadow:0 -3px 0 var(--accent)} .item.over-end{box-shadow:0 3px 0 var(--accent)}
 .hidden{display:none!important}
 .section-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .section-h h3{margin:0;font-size:17px}
@@ -216,6 +221,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
         <div class="opt" id="o-container"><label>صيغة ملف الفيديو</label>
           <select id="container">
             <option value="mp4">MP4 (الأكثر توافقاً)</option>
+            <option value="edit">جاهز للمونتاج (MP4 H.264)</option>
             <option value="mkv">MKV (يقبل كل الترميزات)</option>
             <option value="original">كما هي من الموقع</option>
           </select></div>
@@ -232,6 +238,8 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
           </select></div>
         <div class="opt"><label>مجلد الحفظ</label><input type="text" id="outdir" class="ltr"></div>
       </div>
+      <p class="help hidden" id="editHelp">ملف يفتح بسلاسة في برامج المونتاج مثل Premiere وAfter Effects وDaVinci Resolve.
+        إن لم يوفّر الموقع هذه الصيغة يُحوَّل الفيديو بعد التنزيل، وقد يأخذ ذلك وقتاً للفيديوهات الطويلة أو 4K.</p>
       <div class="checks">
         <label id="c-subs"><input type="checkbox" id="subs"> تنزيل الترجمات</label>
         <label><input type="checkbox" id="meta" checked> تضمين الصورة المصغّرة والبيانات</label>
@@ -270,19 +278,31 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
       <div class="go"><div class="pick" id="galhint"></div><button class="primary" id="galgo">تنزيل كل الملفات</button></div>
     </section>
 
+    <section class="card hidden" id="fileresult">
+      <h2>📄 <span id="fname" translate="no" class="ltr"></span></h2>
+      <div class="metarow" id="fmeta"></div>
+      <div class="opts"><div class="opt"><label>مجلد الحفظ</label><input type="text" id="foutdir" class="ltr"></div></div>
+      <div class="go"><div class="pick"></div><button class="primary" id="fgo">تنزيل الملف</button></div>
+    </section>
+
     <section class="card hidden" id="plresult">
       <h2 id="pltitle"></h2>
       <div class="metarow" id="plmeta"></div>
       <div class="opts">
-        <div class="opt"><label>الجودة لكل العناصر</label>
+        <div class="opt" id="o-plq"><label>الجودة لكل العناصر</label>
           <select id="plpreset" class="presetSel"></select></div>
-        <div class="opt"><label>صيغة الفيديو</label>
-          <select id="plcontainer"><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="original">كما هي</option></select></div>
-        <div class="opt"><label>صيغة الصوت (عند اختيار صوت فقط)</label>
+        <div class="opt" id="o-plc"><label>صيغة الفيديو</label>
+          <select id="plcontainer"><option value="mp4">MP4</option><option value="edit">جاهز للمونتاج (H.264)</option><option value="mkv">MKV</option><option value="original">كما هي</option></select></div>
+        <div class="opt" id="o-pla"><label>صيغة الصوت (عند اختيار صوت فقط)</label>
           <select id="plaudio" class="audioSel"></select></div>
         <div class="opt"><label>مجلد الحفظ</label><input type="text" id="ploutdir" class="ltr"></div>
       </div>
-      <div class="checks"><label><input type="checkbox" id="plskip" checked> تخطّي ما نزّلته سابقاً</label></div>
+      <div class="checks" id="c-plskip"><label><input type="checkbox" id="plskip" checked> تخطّي ما نزّلته سابقاً</label></div>
+      <div class="row" style="margin-top:12px">
+        <input type="text" id="plq" class="grow" placeholder="بحث في القائمة…" aria-label="بحث في القائمة">
+        <button class="small" id="plall">تحديد الكل</button>
+        <button class="small" id="plnone">إلغاء التحديد</button>
+      </div>
       <div class="plist" id="plist"></div>
       <div class="go"><div class="pick" id="plcount"></div>
         <button class="primary" id="pldownload">تنزيل القائمة</button></div>
@@ -298,7 +318,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
       <div class="opts">
         <div class="opt"><label>الجودة</label><select id="bpreset" class="presetSel"></select></div>
         <div class="opt"><label>صيغة الفيديو</label>
-          <select id="bcontainer"><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="original">كما هي</option></select></div>
+          <select id="bcontainer"><option value="mp4">MP4</option><option value="edit">جاهز للمونتاج (H.264)</option><option value="mkv">MKV</option><option value="original">كما هي</option></select></div>
         <div class="opt"><label>صيغة الصوت (عند اختيار صوت فقط)</label><select id="baudio" class="audioSel"></select></div>
         <div class="opt"><label>مجلد الحفظ</label><input type="text" id="boutdir" class="ltr"></div>
       </div>
@@ -396,7 +416,8 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
         <div class="opt"><label>العملية</label>
           <select id="top"><option value="compress">ضغط لحجم محدد</option><option value="resize">تغيير الدقة</option>
             <option value="preset">قالب جاهز (جوال / تلفاز)</option><option value="audio">استخراج الصوت</option>
-            <option value="chapters">تقسيم حسب الفصول</option></select></div>
+            <option value="chapters">تقسيم حسب الفصول</option>
+            <option value="edit">تجهيز للمونتاج (H.264)</option></select></div>
         <div class="opt" id="t-mb"><label>الحجم المطلوب (ميغابايت)</label><input type="number" id="tmb" min="1" value="25"></div>
         <div class="opt hidden" id="t-h"><label>الدقة</label>
           <select id="theight"><option>2160</option><option>1440</option><option selected>1080</option><option>720</option>
@@ -464,6 +485,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
         اتركهما فارغين للتسمية الافتراضية. مثال: <b class="ltr" id="tplEx"></b></p>
       <div class="checks">
         <label><input type="checkbox" id="setNotify"> إشعار على الجهاز عند انتهاء كل تنزيل</label>
+        <label><input type="checkbox" id="setAwake"> منع الجهاز من النوم أثناء التنزيل أو انتظار تنزيل مجدول قريب</label>
         <label><input type="checkbox" id="setClip"> مراقبة الحافظة: عند نسخ رابط فيديو اقترح تنزيله</label>
       </div>
       <div class="opts">
@@ -630,12 +652,26 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
         <button class="small ghost" id="clear">مسح المنتهي</button>
       </span>
     </div>
+    <div class="row hidden" id="jtools" style="margin-bottom:8px">
+      <input type="text" id="jq" class="grow" placeholder="بحث في التنزيلات…" aria-label="بحث في التنزيلات">
+      <select id="jstate" aria-label="الحالة"><option value="">كل الحالات</option><option value="run">الجارية</option><option value="wait">المنتظرة والمتوقفة</option>
+        <option value="done">المكتملة</option><option value="error">الفاشلة</option></select>
+      <select id="jsort" aria-label="الفرز"><option value="">ترتيب الطابور</option><option value="new">الأحدث إضافة</option>
+        <option value="name">الاسم</option><option value="size">الحجم (الأكبر أولاً)</option></select>
+      <label class="toggle" title="مرة واحدة: بعد انتهاء كل ما في الطابور"><input type="checkbox" id="jsleep"> أدخل الجهاز في السكون عند الانتهاء</label>
+    </div>
+    <div id="sleepbar" class="msg warn hidden"><span id="sleeptxt"></span> <button class="small" id="sleepno">إلغاء السكون</button></div>
     <div class="list" id="jobs"><p class="empty">لا توجد تنزيلات بعد.</p></div>
   </section>
 
   <footer>MO Downloader · يعمل محلياً على جهازك فقط، ولا يتجاوز المحتوى المحمي بتقنيات منع النسخ.</footer>
 </div>
 
+<div id="ask" class="modal hidden"><div class="box" style="max-width:560px">
+  <h3 id="askT"></h3><div class="row"><input type="text" id="askI" class="grow" dir="auto"></div>
+  <p class="help" id="askH"></p>
+  <div class="go"><span class="pick" id="askE" style="color:var(--bad)"></span><span class="row">
+    <button id="askNo">رجوع</button><button class="primary" id="askYes">حفظ</button></span></div></div></div>
 <div id="pv" class="modal hidden"><div class="box"><button class="small x" id="pvx" title="إغلاق">✕</button>
   <h3 id="pvt" translate="no"></h3><video id="pvv" controls preload="metadata"></video></div></div>
 <script>
@@ -813,7 +849,7 @@ async function loadStatus() {
     box.append(el("span", {class: "pill " + (s.js.length ? "ok" : "bad"), text: s.js.length ? "JS ✓" : "Deno غير موجود (يوتيوب محدود)"}));
     if (s.settings.proxy) box.append(el("span", {class: "pill", text: "بروكسي: " + (s.settings.proxy_mode === "always" ? "دائماً" : "عند الفشل")}));
     if (s.settings.cookies) box.append(el("span", {class: "pill", text: "كوكيز: " + (s.settings.cookies === "file" ? "ملف" : s.settings.cookies)}));
-    for (const id of ["outdir", "ploutdir", "boutdir", "soutdir"]) if (!$(id).value) $(id).value = s.settings.outdir;
+    for (const id of ["outdir", "ploutdir", "boutdir", "soutdir", "foutdir"]) if (!$(id).value) $(id).value = s.settings.outdir;
     $("setOutdir").value = s.settings.outdir; $("setParallel").value = String(s.settings.max_parallel);
     $("setHours").value = String(+s.settings.check_hours); $("setAuto").checked = !!s.settings.autostart;
     $("setAccel").value = s.settings.accel === false ? "off" : "on";
@@ -843,6 +879,7 @@ async function loadStatus() {
       $("setLang").value = s.settings.lang || "ar"; $("setRate").value = s.settings.rate_limit_kb || "";
       $("setNameTpl").value = s.settings.name_tpl || ""; $("setFolderTpl").value = s.settings.folder_tpl || "";
       $("setNotify").checked = s.settings.notify !== false; $("setClip").checked = !!s.settings.clipboard;
+      $("setAwake").checked = s.settings.keep_awake !== false;
       $("setSub3d").value = s.settings.sub3d_cmd || ""; $("phOn").checked = !!s.settings.phone;
       $("phPin").value = s.settings.phone_pin || ""; $("updUrl").value = s.settings.update_url || "";
       $("updAuto").checked = s.settings.auto_update !== false;
@@ -863,7 +900,7 @@ $("setSave").onclick = async () => {
       accel: $("setAccel").value === "on", accel_conns: +$("setConns").value, ext_cookies: $("setExtCk").value,
       ui: $("setUi").value });
     if ($("setUi").value !== (S.settings.ui || "window")) $("setmsg").textContent = "✓ تم الحفظ — يُطبَّق عند فتح البرنامج المرة القادمة";
-    for (const id of ["outdir", "ploutdir", "boutdir", "soutdir"]) $(id).value = $("setOutdir").value;
+    for (const id of ["outdir", "ploutdir", "boutdir", "soutdir", "foutdir"]) $(id).value = $("setOutdir").value;
     $("setmsg").textContent = "✓ تم الحفظ"; setTimeout(() => $("setmsg").textContent = "", 2500);
     loadStatus();
   } catch (e) { $("setmsg").textContent = e.message; }
@@ -893,7 +930,7 @@ async function analyze() {
   const url = $("url").value.trim();
   if (!url) { showMsg("msg", "الصق رابطاً أولاً."); return; }
   S.url = url; $("analyze").disabled = true;
-  $("result").classList.add("hidden"); $("plresult").classList.add("hidden"); $("galresult").classList.add("hidden");
+  for (const id of ["result", "plresult", "galresult", "fileresult"]) $(id).classList.add("hidden");
   showMsg("msg", "جارٍ قراءة الصفحة واستخراج كل الجودات…", "loading");
   try {
     const info = await api("/api/info", { url, playlist: $("playlist").checked });
@@ -901,10 +938,23 @@ async function analyze() {
     showMsg("msg", info.method && info.method !== "مباشر" ? "قُرئ الرابط بطريقة: " + info.method : "", "info");
     if (info.type === "playlist") renderPlaylist(info);
     else if (info.type === "gallery") renderGallery(info);
+    else if (info.type === "file") renderFile(info);
     else renderVideo(info);
   } catch (e) { showMsg("msg", e.message); }
   finally { $("analyze").disabled = false; }
 }
+function renderFile(info) {
+  $("fileresult").classList.remove("hidden");
+  $("fname").textContent = info.name;
+  $("fmeta").textContent = [info.site, info.size ? fmtSize(info.size) : null].filter(Boolean).join(" · ");
+  if (!$("foutdir").value) $("foutdir").value = S.settings.outdir || "";
+}
+$("fgo").onclick = async () => {
+  try {
+    await api("/api/download", { url: S.url, kind: "file", outdir: $("foutdir").value.trim(), title: S.info.name, label: S.info.site });
+    poll(); flash($("fgo"));
+  } catch (e) { showMsg("msg", e.message); }
+};
 function renderGallery(info) {
   $("galresult").classList.remove("hidden");
   $("galtitle").textContent = info.site + " — " + info.url;
@@ -1016,6 +1066,7 @@ function updatePick() {
     : (f.height ? f.height + "p " : "") + f.ext + (f.tabKind === "video" ? " + أفضل صوت" : "");
   $("pick").textContent = "المختار: " + what + " — " + fmtSize(size, approx) + extra;
 }
+$("container").addEventListener("change", () => $("editHelp").classList.toggle("hidden", $("container").value !== "edit"));
 ["clipStart", "clipEnd"].forEach(id => $(id).addEventListener("input", updatePick));
 $("clipOn").onchange = () => { $("clipFields").classList.toggle("hidden", !$("clipOn").checked); updatePick(); };
 function singleOpts() {
@@ -1150,7 +1201,7 @@ $("set2Save").onclick = async () => {
   try {
     await api("/api/settings", {lang: $("setLang").value, rate_limit_kb: +$("setRate").value || 0,
       name_tpl: $("setNameTpl").value.trim(), folder_tpl: $("setFolderTpl").value.trim(),
-      notify: $("setNotify").checked, clipboard: $("setClip").checked, sub3d_cmd: $("setSub3d").value.trim()});
+      notify: $("setNotify").checked, clipboard: $("setClip").checked, keep_awake: $("setAwake").checked, sub3d_cmd: $("setSub3d").value.trim()});
     if (langChanged) { location.reload(); return; }
     $("set2msg").textContent = "✓ تم الحفظ"; setTimeout(() => $("set2msg").textContent = "", 2500); loadStatus();
   } catch (e) { $("set2msg").textContent = e.message; }
@@ -1221,16 +1272,58 @@ function renderPlaylist(info) {
   $("pltitle").textContent = "📃 " + info.title;
   $("plmeta").textContent = [info.uploader, info.site, info.count + " عنصر",
     info.already ? info.already + " منها نُزّل سابقاً" : null].filter(Boolean).join(" · ");
+  for (const id of ["o-plq", "o-plc", "o-pla", "c-plskip"]) $(id).classList.toggle("hidden", !!info.cloud);
+  S.plOff = new Set($("plskip").checked ? info.entries.filter(e => e.seen).map(e => e.n) : []);
+  $("plq").value = "";
   const list = $("plist"); list.textContent = "";
-  info.entries.forEach((e, i) => list.append(el("div", {class: e.seen ? "seen" : ""},
-    el("span", {text: (i + 1) + ". " + e.title + (e.seen ? "  ✓" : "")}), el("span", {text: fmtDur(e.duration)}))));
-  $("plcount").textContent = "تُحفظ في مجلد باسم القائمة، مرقّمة بترتيبها.";
+  info.entries.forEach(e => {
+    const box = el("input", {type: "checkbox"}); box.checked = !S.plOff.has(e.n);
+    const row = el("div", {class: (e.seen ? "seen" : "") + (box.checked ? "" : " off"), "data-n": e.n, "data-t": (e.title || "").toLowerCase()},
+      el("label", {}, box, el("span", {class: "t", dir: "auto", title: e.title, text: e.n + ". " + e.title + (e.seen ? "  ✓" : "")})),
+      el("span", {text: fmtDur(e.duration)}));
+    box.onchange = () => { S.plOff[box.checked ? "delete" : "add"](e.n); row.classList.toggle("off", !box.checked); plCount(); };
+    list.append(row);
+  });
+  plCount();
 }
+function plCount() {
+  const info = S.info, on = info.count - S.plOff.size;
+  $("plcount").textContent = (S.plOff.size ? "المختار " + on + " / " + info.count + ". " : "") +
+    (info.cloud ? "تُحفظ في مجلد باسم المجلد الأصلي." + (info.subfolders ? " المجلدات الفرعية (" + info.subfolders + ") لا تُنزَّل: افتح رابط كل منها وحده." : "")
+      : "تُحفظ في مجلد باسم القائمة، مرقّمة بترتيبها.");
+  $("pldownload").disabled = !on;
+}
+// the ticked items as «1:4,7,9:12» — null when nothing was unticked
+function plItems() {
+  if (!S.plOff.size) return null;
+  const nums = S.info.entries.map(e => e.n).filter(n => !S.plOff.has(n)), out = [];
+  for (let i = 0; i < nums.length; i++) {
+    let j = i; while (nums[j + 1] === nums[j] + 1) j++;
+    out.push(i === j ? "" + nums[i] : nums[i] + ":" + nums[j]); i = j;
+  }
+  const last = S.info.entries.length ? S.info.entries[S.info.entries.length - 1].n : 0;
+  if (S.info.count > S.info.entries.length) out.push((last + 1) + ":");  // a very long list: the part not shown
+  return out.join(",");
+}
+function plSet(on) {  // only what the search shows
+  document.querySelectorAll("#plist > div:not(.hidden)").forEach(r => {
+    const b = r.querySelector("input"); if (b.checked !== on) { b.checked = on; b.onchange(); } });
+}
+$("plall").onclick = () => plSet(true);
+$("plnone").onclick = () => plSet(false);
+$("plq").addEventListener("input", () => { const q = $("plq").value.trim().toLowerCase();
+  document.querySelectorAll("#plist > div").forEach(r => r.classList.toggle("hidden", !!q && !r.dataset.t.includes(q))); });
+$("plskip").addEventListener("change", () => {  // what was downloaded before follows this choice
+  if (!S.info || S.info.type !== "playlist") return;
+  const seen = new Set(S.info.entries.filter(e => e.seen).map(e => "" + e.n));
+  document.querySelectorAll("#plist > div").forEach(r => { if (seen.has(r.dataset.n)) {
+    const b = r.querySelector("input"), on = !$("plskip").checked; if (b.checked !== on) { b.checked = on; b.onchange(); } } });
+});
 async function downloadPlaylist() {
   const p = $("plpreset").value;
   try {
     await api("/api/download", {
-      url: S.url, playlist: true, mode: "preset", preset: p, skip: $("plskip").checked,
+      url: S.url, playlist: true, items: plItems(), mode: "preset", preset: p, skip: $("plskip").checked,
       container: $("plcontainer").value, audio_convert: p === "audio" ? $("plaudio").value : "original",
       audio_quality: "0", meta: true, outdir: $("ploutdir").value.trim(), title: S.info.title,
       label: "قائمة · " + $("plpreset").selectedOptions[0].text,
@@ -1424,8 +1517,9 @@ let pollTimer = null;
 async function poll() {
   clearTimeout(pollTimer);
   try {
-    const { jobs } = await api("/api/jobs");
-    renderJobs(jobs);
+    const r = await api("/api/jobs"), jobs = r.jobs;
+    S.jobs = jobs; S.jobsTotal = r.total;
+    renderJobs(jobs); sleepUI(r);
     const active = jobs.some(j => !["done", "error", "cancelled"].includes(j.status));
     const sig = jobs.map(j => j.id + j.status + (j.done_count || 0)).join();
     if (sig !== S.doneSig) {  // something finished -> refresh history/subs counters
@@ -1434,21 +1528,92 @@ async function poll() {
       if (panel === "hist") loadHistory(); else api("/api/history?limit=1").then(r => $("n-hist").textContent = r.total).catch(() => {});
       if (panel === "subs") loadSubs();
     }
-    pollTimer = setTimeout(poll, active ? 800 : 4000);
+    pollTimer = setTimeout(poll, active || r.sleep_in != null ? 800 : 4000);
   } catch (e) { pollTimer = setTimeout(poll, 4000); }
 }
-function renderJobs(jobs) {
+function sleepUI(r) {
+  if (document.activeElement !== $("jsleep")) $("jsleep").checked = r.when_done === "sleep";
+  $("sleepbar").classList.toggle("hidden", r.sleep_in == null);
+  if (r.sleep_in != null) $("sleeptxt").textContent = "انتهت كل التنزيلات — يدخل الجهاز في السكون خلال " + r.sleep_in + " ثانية.";
+}
+$("jsleep").onchange = async () => {
+  const on = $("jsleep").checked; $("jsleep").blur();
+  await api("/api/when_done", {action: on ? "sleep" : ""}); poll();
+  if (on) toast("✓ سيدخل الجهاز في السكون بعد انتهاء كل ما في الطابور", true);
+};
+$("sleepno").onclick = async () => { await api("/api/when_done", {action: ""}); poll(); };
+const JOB_GROUP = { run: ["starting", "downloading", "processing"], wait: ["queued", "paused"], done: ["done"], error: ["error", "cancelled"] };
+function pickJobs(jobs) {
+  const q = $("jq").value.trim().toLowerCase(), st = $("jstate").value, so = $("jsort").value;
+  let r = jobs.filter(j => (!st || JOB_GROUP[st].includes(j.status)) &&
+    (!q || [j.new_name, j.title, j.current, j.url, j.label, j.source_label].some(x => (x || "").toLowerCase().includes(q))));
+  if (so === "new") r = [...r].sort((a, b) => b.created - a.created);
+  if (so === "name") r = [...r].sort((a, b) => (a.new_name || a.title || "").localeCompare(b.new_name || b.title || "", undefined, {numeric: true}));
+  if (so === "size") r = [...r].sort((a, b) => (b.total || 0) - (a.total || 0));
+  return r;
+}
+for (const id of ["jq", "jstate", "jsort"]) $(id).addEventListener("input", () => renderJobs(S.jobs || []));
+// a small question box inside the page (rename, replace the link)
+function ask(title, value, help, okText, fn) {
+  $("askT").textContent = title; $("askI").value = value || ""; $("askH").textContent = help; $("askE").textContent = "";
+  $("askYes").textContent = okText; $("ask").classList.remove("hidden"); $("askI").focus(); $("askI").select();
+  $("askYes").onclick = async () => {
+    try { $("askYes").disabled = true; await fn($("askI").value.trim()); $("ask").classList.add("hidden"); poll(); }
+    catch (e) { $("askE").textContent = e.message; } finally { $("askYes").disabled = false; }
+  };
+}
+$("askNo").onclick = () => $("ask").classList.add("hidden");
+$("ask").onclick = (e) => { if (e.target === $("ask")) $("ask").classList.add("hidden"); };
+$("ask").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === $("askI")) $("askYes").click();
+  if (e.key === "Escape") $("ask").classList.add("hidden"); });
+const bareName = (j) => j.new_name || (j.file ? j.file.split(/[\\/]/).pop() : j.title || "").replace(/\.[a-z][a-z0-9]{1,3}$/i, "");
+function askRename(j) {
+  ask("إعادة تسمية الملف", bareName(j), j.status === "done" ? "يتغيّر اسم الملف الآن، ونوعه يبقى كما هو."
+    : "يُطبَّق الاسم فور اكتمال التنزيل، ولا يتوقف التنزيل.", "حفظ الاسم", (v) => api("/api/rename", {id: j.id, name: v}));
+}
+function askSwap(j) {
+  ask("استبدال رابط التنزيل", "", "يُستخدم الرابط الجديد بنفس الجودة والمجلد. وإذا كان لنفس الملف يكمل التنزيل من حيث توقف كلما أمكن.",
+    "استبدال وتنزيل", (v) => api("/api/swap", {id: j.id, url: v}));
+}
+async function moveJob(j) {
+  const r = await api("/api/pick_folder", {initial: j.new_dir || j.outdir || S.settings.outdir}); if (!r.path) return;
+  const m = await api("/api/move", {id: j.id, outdir: r.path});
+  toast(m.now ? "✓ نُقل الملف" : "✓ سيُنقل الملف فور اكتمال التنزيل", true); poll();
+}
+// ---------- dragging waiting downloads into another order (the list isn't redrawn meanwhile)
+function dragRow(row, j) {
+  row.draggable = true; row.dataset.id = j.id;
+  row.ondragstart = (e) => { S.dragId = j.id; row.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", j.id); };
+  row.ondragend = () => { S.dragId = null; renderJobs(S.jobs || []); };
+  const after = (e) => { const b = row.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; };
+  row.ondragover = (e) => { if (!S.dragId || S.dragId === j.id) return; e.preventDefault();
+    const a = after(e); row.classList.toggle("over", !a); row.classList.toggle("over-end", a); };
+  row.ondragleave = () => row.classList.remove("over", "over-end");
+  row.ondrop = async (e) => {
+    e.preventDefault(); const id = S.dragId; if (!id || id === j.id) return;
+    let before = j.id;
+    if (after(e)) { const w = (S.jobs || []).filter(x => JOB_GROUP.wait.includes(x.status) && x.id !== id);
+      const i = w.findIndex(x => x.id === j.id); before = w[i + 1] ? w[i + 1].id : null; }
+    S.dragId = null; await api("/api/reorder", {id, before}); poll();
+  };
+}
+function renderJobs(all) {
+  if (S.dragId) return;
   const box = $("jobs"); box.textContent = "";
-  const act = jobs.filter(j => ["starting", "downloading", "processing"].includes(j.status)).length;
-  const q = jobs.filter(j => j.status === "queued").length;
+  const jobs = pickJobs(all);
+  $("jtools").classList.toggle("hidden", !all.length);
+  const act = all.filter(j => ["starting", "downloading", "processing"].includes(j.status)).length;
+  const q = all.filter(j => j.status === "queued").length;
+  const waiting = all.filter(j => JOB_GROUP.wait.includes(j.status)), sortable = !$("jsort").value && waiting.length > 1;
   $("jsum").textContent = act || q ? (act ? act + " يعمل" : "") + (act && q ? " · " : "") + (q ? q + " في الطابور" : "") : "";
   $("jsum").classList.toggle("hidden", !(act || q));
-  if (!jobs.length) { box.append(el("p", {class: "empty", text: "لا توجد تنزيلات بعد."})); return; }
+  if (!jobs.length) { box.append(el("p", {class: "empty", text: all.length ? "لا نتائج." : "لا توجد تنزيلات بعد."})); return; }
   for (const j of jobs) {
     const s = el("div", {class: "s"});
     s.append(el("span", {text: j.stage || ""}));
     if (j.label) s.append(el("span", {class: "badge", text: j.label}));
     if (j.clip) s.append(el("span", {text: "✂ " + j.clip}));
+    if (j.new_dir) s.append(el("span", {}, "يُنقل بعد اكتماله إلى ", el("span", {class: "ltr", text: j.new_dir})));
     if (j.method && j.method !== "مباشر" && j.status === "done") s.append(el("span", {class: "badge ok", text: "نجح بطريقة: " + j.method}));
     else if (j.method_now && j.method_now !== "مباشر" && !["done", "error", "cancelled"].includes(j.status))
       s.append(el("span", {class: "badge", text: j.method_now}));
@@ -1479,11 +1644,20 @@ function renderJobs(jobs) {
     if (!["done", "error", "cancelled"].includes(j.status))
       acts.append(el("button", {class: "small", text: "إلغاء", onclick: () => api("/api/cancel", {id: j.id}).then(poll)}));
     const folderOnly = j.many || j.gallery;
+    if (sortable && JOB_GROUP.wait.includes(j.status) && waiting[0].id !== j.id)
+      acts.append(el("button", {class: "small ghost", text: "⤒ إلى الأول", title: "يبدأ قبل بقية المنتظر",
+        onclick: () => api("/api/reorder", {id: j.id, before: waiting[0].id}).then(poll)}));
+    if (["error", "cancelled", "paused"].includes(j.status) && !["tool", "sub"].includes(j.source))
+      acts.append(el("button", {class: "small", text: "استبدال الرابط…", onclick: () => askSwap(j)}));
     if (j.status === "done" && j.file && !folderOnly) acts.append(playBtn(j.file));
     if (j.status === "done" && j.file && !folderOnly && isMedia(j.file)) acts.append(previewBtn(j.file, j.title));
     if (j.status === "done" && (j.file || j.outdir))
       acts.append(el("button", {class: "small", text: j.file && !folderOnly ? "إظهار الملف" : "فتح المجلد",
         onclick: () => api("/api/open", {path: folderOnly ? j.outdir : (j.file || j.outdir), select: !!j.file && !folderOnly})}));
+    if (!folderOnly && !j.live && !["error", "cancelled"].includes(j.status) && (j.status !== "done" || j.file)) {
+      acts.append(el("button", {class: "small ghost", text: "إعادة تسمية…", onclick: () => askRename(j)}));
+      acts.append(el("button", {class: "small ghost", text: "نقل إلى…", onclick: () => moveJob(j)}));
+    }
     if (j.status === "error" || (j.status === "done" && j.error)) {
       const rb = el("button", {class: "small ghost", text: "نسخ تقرير الخطأ"});
       rb.onclick = async () => {
@@ -1495,10 +1669,15 @@ function renderJobs(jobs) {
     }
     if (j.status === "error" || j.status === "cancelled")
       acts.append(el("button", {class: "small", text: "إعادة المحاولة", onclick: () => api("/api/retry", {id: j.id}).then(poll)}));
-    const title = j.many && j.current && j.status !== "done" ? j.title + " — " + j.current : j.title;
-    box.append(el("div", {class: "item " + j.status}, el("div", {class: "body"},
-      el("div", {class: "t", text: title}), s, bar, j.error ? el("div", {class: "e", dir: "auto", text: j.error}) : null, acts)));
+    const title = j.many && j.current && j.status !== "done" ? j.title + " — " + j.current : j.new_name || j.title;
+    const drag = sortable && JOB_GROUP.wait.includes(j.status);
+    const row = el("div", {class: "item " + j.status}, drag ? el("span", {class: "grip", title: "اسحب لتغيير الترتيب", text: "⠿"}) : null,
+      el("div", {class: "body"},
+      el("div", {class: "t", text: title}), s, bar, j.error ? el("div", {class: "e", dir: "auto", text: j.error}) : null, acts));
+    if (drag) dragRow(row, j);
+    box.append(row);
   }
+  if ((S.jobsTotal || 0) > all.length) box.append(el("p", {class: "empty", text: "يُعرض أول " + all.length + " من " + S.jobsTotal}));
 }
 
 // ---------- wire up
@@ -1544,10 +1723,10 @@ function addBrowse(id, onPick) {
     finally { b.disabled = false; b.textContent = t; }
   };
 }
-for (const id of ["outdir", "ploutdir", "boutdir", "soutdir"]) addBrowse(id);
+for (const id of ["outdir", "ploutdir", "boutdir", "soutdir", "foutdir"]) addBrowse(id);
 addBrowse("setOutdir", async (path) => {
   await api("/api/settings", { outdir: path });
-  for (const id of ["outdir", "ploutdir", "boutdir", "soutdir"]) $(id).value = path;
+  for (const id of ["outdir", "ploutdir", "boutdir", "soutdir", "foutdir"]) $(id).value = path;
   $("setmsg").textContent = "✓ تم حفظ مجلد الحفظ الجديد"; setTimeout(() => $("setmsg").textContent = "", 3000);
   loadStatus();
 });

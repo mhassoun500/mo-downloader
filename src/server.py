@@ -194,6 +194,7 @@ DEFAULT_SETTINGS = {
     "name_tpl": "",             # file name template, e.g. "{date} - {title}"; empty = "{title} [{id}] {quality}"
     "folder_tpl": "",           # sub-folder template, e.g. "{site}/{uploader}"; empty = straight into the folder
     "notify": True,             # a notification on the computer when a download finishes or fails
+    "keep_awake": True,         # the computer doesn't go to sleep while something is downloading or scheduled
     "clipboard": False,         # suggest downloading a video link copied to the clipboard
     "phone": False,             # accept links sent from a phone on the same network
     "phone_pin": "",
@@ -907,6 +908,17 @@ def unique_path(dirpath, name):
     return p
 
 
+def ssl_context():
+    """The bundled list of certificate authorities plus the computer's own (company networks add theirs there)."""
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        pass
+    return ctx
+
+
 def py_download(url, dirpath, out, headers, cookiefile, proxy, on_progress, should_stop):
     """Plain single-connection download with resume — used when aria2 isn't available."""
     import http.cookiejar
@@ -915,11 +927,7 @@ def py_download(url, dirpath, out, headers, cookiefile, proxy, on_progress, shou
         jar = http.cookiejar.MozillaCookieJar()
         jar.load(cookiefile, ignore_discard=True, ignore_expires=True)
         handlers.append(urllib.request.HTTPCookieProcessor(jar))
-    try:
-        import certifi
-        handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=certifi.where())))
-    except Exception:  # noqa: BLE001
-        pass
+    handlers.append(urllib.request.HTTPSHandler(context=ssl_context()))
     opener = urllib.request.build_opener(*handlers)
     hdrs = {k: v for k, v in (headers or {}).items() if k.lower() not in ("cookie", "accept-encoding")}
     hdrs.setdefault("User-Agent", "Mozilla/5.0")
@@ -961,6 +969,16 @@ def run_file_job(job, req, flags):
     proxy = proxy_value() if (flags.get("_use_proxy") or SETTINGS.get("proxy_mode") == "always") and proxy_value() else None
     cookiefile = cookie_file_for(req["url"]) if (flags.get("_use_cookies") or SETTINGS.get("ext_cookies") == "always"
                                                   or req.get("kind") == "file") else None
+    real = None
+    if cloud_link(req["url"]):  # Drive / Dropbox: their download addresses expire, so ask for a new one each time
+        with JOBS_LOCK:
+            job.update(stage="جارٍ التحضير", status="starting")
+        real = cloud_resolve(req["url"], proxy)
+        if not req.get("filename"):  # the same name after a pause, so it continues; a different file keeps its own copy
+            name = real["name"]
+            req["filename"] = job["_req"]["filename"] = name if not (Path(outdir) / name).exists() \
+                or (Path(outdir) / (name + ".aria2")).exists() else unique_path(outdir, name).name
+        req = {**req, "page": req.get("page") or req["url"], "url": real["url"]}
     out = clean_filename(req["filename"]) if req.get("filename") else None
     if out and (Path(outdir) / out).exists() and not Path(str(Path(outdir) / out) + ".aria2").exists():
         out = unique_path(outdir, out).name
@@ -971,6 +989,7 @@ def run_file_job(job, req, flags):
         with JOBS_LOCK:
             if path and not job.get("many"):
                 job["title"] = Path(path).name or job["title"]
+                job["_req"]["part_name"] = Path(path).name  # a replaced link continues this same file
             job.update(status="downloading", stage="جارٍ التنزيل" + (" (مسرّع)" if fast else ""),
                        downloaded=done, total=total, speed=speed,
                        eta=int((total - done) / speed) if (total and speed) else None,
@@ -982,11 +1001,25 @@ def run_file_job(job, req, flags):
             path = aria2_run(req["url"], str(outdir), out, headers, cookiefile, proxy, prog, stop)
         else:
             path = py_download(req["url"], str(outdir), out, headers, cookiefile, proxy, prog, stop)
+    except RuntimeError:
+        left = [Path(outdir) / (out + x) for x in ("", ".aria2", ".part")] if out and req.get("swapped") else []
+        if not left or not any(f.exists() for f in left):
+            raise
+        for f in left:  # the new link leads to a different file: what was there can't be continued
+            f.unlink(missing_ok=True)
+        log("[swap] the new link is a different file, starting it over")
+        path = (aria2_run if fast else py_download)(req["url"], str(outdir), out, headers, cookiefile, proxy, prog, stop)
     except Cancelled:
         if not job.get("pause") and out:  # cancelled for good: don't leave half a file behind
             for leftover in (Path(outdir) / out, Path(outdir) / (out + ".aria2"), Path(outdir) / (out + ".part")):
                 leftover.unlink(missing_ok=True)
         raise
+    if real:  # these services answer with a web page when something is wrong: never keep it as if it were the file
+        with open(path, "rb") as f:
+            page = f.read(300).lstrip().lower().startswith((b"<!doctype html", b"<html"))
+        if page and not re.search(r"\.x?html?$", str(path), re.I) or real["size"] and os.path.getsize(path) != real["size"]:
+            os.unlink(path)
+            raise RuntimeError(f"لم يُرسل {real['service']} الملف كاملاً — أعد المحاولة بعد قليل.")
     entry = {"key": None, "id": None, "title": Path(path).name, "url": req.get("page") or req["url"], "file": path,
              "quality": "ملف · " + (Path(path).suffix.lstrip(".") or "—"),
              "size": os.path.getsize(path) if os.path.exists(path) else None, "date": time.time(),
@@ -1243,9 +1276,195 @@ def gallery_info(url, site):
     return {"type": "gallery", "title": site, "site": site, "url": url, "method": "المحرك الثاني (gallery-dl)"}
 
 
+# ---------------------------------------------------------------- Google Drive / Dropbox shared files
+# Shared links of these services open a page, not the file. The first engine only knows their videos; any other file
+# (zip, pdf, Office…) is downloaded here directly. Only what the link's owner shared: no sign-in or limit is bypassed.
+DRIVE_DL = os.environ.get("MO_DRIVE_DL", "https://drive.usercontent.google.com/download")     # (tests use a local copy)
+DRIVE_LIST = os.environ.get("MO_DRIVE_LIST", "https://drive.google.com/embeddedfolderview")
+DROPBOX_BASE = os.environ.get("MO_DROPBOX", "")
+GDOC_FORMATS = {"document": "docx", "spreadsheets": "xlsx", "presentation": "pptx"}
+VIDEO_AUDIO_EXT = re.compile(r"\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|mpe?g|3gp|ts|mts|mp3|m4a|aac|ogg|opus|flac|wav)$", re.I)
+
+
+def cloud_link(url):
+    """What a Drive / Dropbox link points to: {service, kind: file | folder | doc, id, …} or None."""
+    u = urlparse(str(url or "").strip())
+    host, q = (u.hostname or "").lower(), parse_qs(u.query)
+    if u.scheme not in ("http", "https"):
+        return None
+    rk = (q.get("resourcekey") or [""])[0]
+    if host in ("drive.google.com", "docs.google.com", "drive.usercontent.google.com"):
+        m = re.search(r"/(?:drive/(?:u/\d+/)?)?folders/([\w-]{15,})", u.path)
+        if m:
+            return {"service": "Google Drive", "kind": "folder", "id": m.group(1), "rk": rk}
+        m = re.match(r"^/(document|spreadsheets|presentation)/(?:u/\d+/)?d/([\w-]{15,})", u.path)
+        if m:
+            return {"service": "Google Drive", "kind": "doc", "id": m.group(2), "doc": m.group(1), "rk": rk}
+        m = re.search(r"/file/(?:u/\d+/)?d/([\w-]{15,})", u.path)
+        fid = m.group(1) if m else (q.get("id") or [""])[0] if re.match(r"^/(uc|open|download)$", u.path) else ""
+        if re.fullmatch(r"[\w-]{15,}", fid):
+            return {"service": "Google Drive", "kind": "file", "id": fid, "rk": rk}
+    if host in ("dropbox.com", "www.dropbox.com"):
+        if re.match(r"^/(?:e/)?(?:scl/f[io]|sh?)/", u.path):
+            folder = bool(re.match(r"^/(?:scl/fo/[^/]+/[^/]+/?$|sh/[^/]+/[^/]+/?$)", u.path))
+            return {"service": "Dropbox", "kind": "zip" if folder else "file", "id": url.strip()}
+    return None
+
+
+def cloud_direct_url(c):
+    from urllib.parse import urlencode, urlunparse
+    if c["service"] == "Dropbox":
+        u = urlparse(c["id"])
+        q = {k: v[0] for k, v in parse_qs(u.query).items() if k not in ("dl", "raw", "st", "e")}
+        q["dl"] = "1"
+        base = urlparse(DROPBOX_BASE) if DROPBOX_BASE else u._replace(scheme="https")
+        return urlunparse((base.scheme, base.netloc, u.path, "", urlencode(q), ""))
+    if c["kind"] == "doc":
+        q = {"format": GDOC_FORMATS[c["doc"]], **({"resourcekey": c["rk"]} if c.get("rk") else {})}
+        return f"https://docs.google.com/{c['doc']}/d/{c['id']}/export?" + urlencode(q)
+    q = {"id": c["id"], "export": "download", "confirm": "t", **({"resourcekey": c["rk"]} if c.get("rk") else {})}
+    return DRIVE_DL + "?" + urlencode(q)
+
+
+def cloud_opener(url, proxy=None):
+    import http.cookiejar
+    jar = http.cookiejar.MozillaCookieJar()
+    ck = cookie_file_for(url)
+    if ck:
+        jar.load(ck, ignore_discard=True, ignore_expires=True)
+    handlers = [urllib.request.HTTPCookieProcessor(jar), urllib.request.HTTPSHandler(context=ssl_context())]
+    if proxy and not proxy.startswith("socks"):
+        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    op = urllib.request.build_opener(*handlers)
+    op.addheaders = [("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                    "Chrome/140.0 Safari/537.36")]
+    return op
+
+
+def cloud_resolve(url, proxy=None):
+    """The real file behind a shared link: {name, size, url}. Reads the answer's headers only. Asks for the whole file
+    (not a range): Google then says plainly when the file has passed its daily download limit."""
+    import html as htmllib
+    from urllib.parse import unquote, urlencode, urljoin
+    c = cloud_link(url)
+    op = cloud_opener(url, proxy)
+    target = cloud_direct_url(c)
+    for _ in range(2):
+        try:
+            r = op.open(target, timeout=30)
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise RuntimeError(f"الملف على {c['service']} خاص — يحتاج أن يشاركه صاحبه «لأي شخص لديه الرابط»، "
+                                   "أو أرسله من إضافة المتصفح وأنت مسجّل الدخول.") from e
+            if e.code in (404, 410):
+                raise RuntimeError(f"الملف غير موجود على {c['service']} — حُذف أو الرابط غير كامل.") from e
+            raise
+        with r:
+            cd = r.headers.get("Content-Disposition") or ""
+            if "attachment" in cd.lower() or "filename" in cd.lower():
+                name = filename_from(r.geturl(), r.headers)
+                if name.lower() in ("unspecified", "download", ""):  # Dropbox leaves the name out for some files
+                    name = unquote(Path(urlparse(url).path).name) or name
+                size = int(r.headers.get("Content-Length") or 0) or None
+                return {"name": clean_filename(name), "size": size, "url": r.geturl(), "service": c["service"], "kind": c["kind"]}
+            page = r.read(400_000).decode("utf-8", "replace")
+        # Drive's «this file is too large to scan for viruses, download anyway?» page: press its button
+        form = re.search(r'<form[^>]*id="download-form"[^>]*action="([^"]+)"[^>]*>(.*?)</form>', page, re.S)
+        if form:
+            fields = {}
+            for tag in re.findall(r"<input[^>]*>", form.group(2)):
+                n, v = re.search(r'name="([^"]*)"', tag), re.search(r'value="([^"]*)"', tag)
+                if n:
+                    fields[n.group(1)] = htmllib.unescape(v.group(1)) if v else ""
+            target = urljoin(r.geturl(), htmllib.unescape(form.group(1))) + "?" + urlencode(fields)
+            continue
+        low = page.lower()
+        if "quota" in low or "too many users" in low:
+            raise RuntimeError("تجاوز هذا الملف حد التنزيل اليومي في Google Drive — جرّب بعد 24 ساعة.")
+        break
+    raise RuntimeError(f"الملف على {c['service']} خاص — يحتاج أن يشاركه صاحبه «لأي شخص لديه الرابط»، "
+                       "أو أرسله من إضافة المتصفح وأنت مسجّل الدخول.")
+
+
+def drive_folder(url):
+    """The files in a shared Drive folder (first level), in the folder's own order."""
+    import html as htmllib
+    from urllib.parse import urlencode
+    c = cloud_link(url)
+    q = {"id": c["id"], **({"resourcekey": c["rk"]} if c.get("rk") else {})}
+    try:
+        with cloud_opener(url).open(DRIVE_LIST + "?" + urlencode(q), timeout=30) as r:
+            page = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("المجلد على Google Drive خاص أو غير موجود — يحتاج أن يشاركه صاحبه «لأي شخص لديه الرابط».") from e
+    title = re.search(r"<title>(.*?)</title>", page, re.S)
+    entries, folders = [], 0
+    for block in page.split('class="flip-entry"')[1:]:
+        href = re.search(r'<a href="([^"]+)"', block)
+        name = re.search(r'class="flip-entry-title">(.*?)</div>', block, re.S)
+        if not href or not name:
+            continue
+        link = htmllib.unescape(href.group(1))
+        k = cloud_link(link)
+        if not k or k["kind"] == "folder":
+            folders += bool(k)
+            continue
+        entries.append({"title": htmllib.unescape(name.group(1)).strip(), "url": link, "duration": None, "seen": False,
+                        "n": len(entries) + 1})
+    return {"title": htmllib.unescape(title.group(1)).strip() if title else "Google Drive", "entries": entries, "folders": folders}
+
+
+def cloud_info(url):
+    """For «show the qualities»: a file card, a folder list, or None (a video: the first engine shows its qualities)."""
+    c = cloud_link(url)
+    if not c:
+        return None
+    if c["kind"] == "folder":
+        f = drive_folder(url)
+        return {"type": "playlist", "cloud": True, "title": f["title"], "site": c["service"], "count": len(f["entries"]),
+                "already": 0, "entries": f["entries"], "subfolders": f["folders"], "uploader": None}
+    r = cloud_resolve(url)
+    if VIDEO_AUDIO_EXT.search(r["name"]):
+        return None
+    return {"type": "file", "name": r["name"], "size": r["size"], "site": c["service"], "url": url}
+
+
+def pick_items(entries, spec):
+    """The entries chosen in the list («1,3,5:8»); everything when nothing was unticked."""
+    if not spec:
+        return list(entries)
+    want = set()
+    for part in str(spec).split(","):
+        a, _, b = part.partition(":")
+        lo = int(a or 1)
+        want.update(range(lo, (int(b) if b else len(entries)) + 1 if ":" in part else lo + 1))
+    return [e for i, e in enumerate(entries, 1) if (e.get("n") or i) in want]
+
+
+def check_items(spec):
+    spec = re.sub(r"\s+", "", str(spec or ""))
+    if spec and not re.fullmatch(r"\d+(:\d*)?(,\d+(:\d*)?)*", spec):
+        raise ValueError("اختيار العناصر غير صحيح.")
+    return spec
+
+
+def cloud_folder_jobs(req):
+    f = drive_folder(req["url"])
+    chosen = pick_items(f["entries"], check_items(req.get("items")))
+    if not chosen:
+        raise ValueError("لا توجد ملفات في هذا المجلد." if not f["entries"] else "لم تختر أي عنصر من القائمة.")
+    out = str(outdir_of(req) / safe_name(f["title"]))
+    ids = [new_job({"url": e["url"], "kind": "file", "outdir": out, "title": e["title"]}, label="Google Drive",
+                   source="batch", source_label=f["title"][:60]) for e in chosen]
+    return {"count": len(ids), "id": ids[0]}
+
+
 def get_info(req):
     flags = {}
     url = (req.get("url") or "").strip()
+    cloud = cloud_info(url)
+    if cloud:
+        return cloud
     for _ in range(5):
         try:
             info = _get_info({**req, **flags})
@@ -1274,6 +1493,9 @@ def get_info(req):
     raise RuntimeError("تعذّر قراءة الرابط.")
 
 
+PL_SHOWN = 3000  # list items sent to the page (a longer list: the rest is always included, see plItems in the page)
+
+
 def _get_info(req):
     url = (req.get("url") or "").strip()
     if not url:
@@ -1286,16 +1508,16 @@ def _get_info(req):
 
         if info.get("_type") == "playlist" or info.get("entries") is not None:
             entries, done = [], 0
-            for e in info.get("entries") or []:
+            for n, e in enumerate(info.get("entries") or [], 1):
                 if not e:
                     continue
                 seen = archive_key(ydl, e) in ARCHIVE
                 done += seen
-                entries.append({"title": e.get("title") or e.get("id") or "—", "duration": e.get("duration"),
+                entries.append({"n": n, "title": e.get("title") or e.get("id") or "—", "duration": e.get("duration"),
                                 "url": e.get("webpage_url") or e.get("url"), "seen": seen})
             return {"type": "playlist", "title": info.get("title") or "قائمة تشغيل",
                     "uploader": info.get("uploader") or info.get("channel"), "site": info.get("extractor_key"),
-                    "count": len(entries), "already": done, "entries": entries[:500]}
+                    "count": len(entries), "already": done, "entries": entries[:PL_SHOWN]}
         key = archive_key(ydl, info)
 
     duration = info.get("duration")
@@ -1369,6 +1591,90 @@ class HistoryPP(PostProcessor):
         return [], info
 
 
+def codecs_of(path):
+    """(video codec, pixel format, audio codec) of a file, "" for what it doesn't have."""
+    import subprocess
+    r = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    v = next((m for m in re.finditer(r"Stream #.*?Video: (\w+)(.*)", r.stderr) if "attached pic" not in m.group(2)), None)
+    a = re.search(r"Stream #.*?Audio: (\w+)", r.stderr)
+    pix = re.search(r"\b(yuvj?4\d\dp\w*|nv12|p010\w*|gbrp\w*|rgb\w*)\b", v.group(2)) if v else None
+    return (v.group(1) if v else "", pix.group(1) if pix else "", a.group(1) if a else "")
+
+
+def editor_args(path):
+    """ffmpeg arguments that make a file open smoothly in editing programs, or None if it already does."""
+    v, pix, a = codecs_of(path)
+    v_ok = not v or (v == "h264" and pix in ("yuv420p", "yuvj420p"))
+    a_ok = not a or a == "aac"
+    if v_ok and a_ok:
+        return None
+    return ["-map", "0:V:0?", "-map", "0:a?", "-map", "0:s?", "-c:s", "copy",
+            *(["-c:v", "copy"] if v_ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-profile:v", "high",
+                                             "-pix_fmt", "yuv420p", "-g", "60"]),
+            *(["-c:a", "copy"] if a_ok else ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]), "-movflags", "+faststart"]
+
+
+class EditorPP(PostProcessor):
+    """«Ready for editing»: H.264 8-bit + AAC, converted only when the site's own file isn't that already."""
+
+    def __init__(self, ydl, job):
+        super().__init__(ydl)
+        self.job = job
+
+    def run(self, info):
+        src = Path(info["filepath"])
+        args = editor_args(src)
+        if args:
+            with JOBS_LOCK:
+                self.job.update(status="processing", stage="تحويل للمونتاج", percent=0, speed=None, eta=None)
+            if src.suffix.lower() != ".mp4":  # (its subtitle type may not fit in MP4; they are added after this step)
+                args = [x for i, x in enumerate(args) if x not in ("0:s?", "-c:s") and args[i - 1] != "-c:s"
+                        and not (x == "-map" and args[i + 1] == "0:s?")]
+            out = src.with_name(src.stem + ".edit.mp4")
+            try:
+                ffmpeg_run(self.job, src, args, out, float(info.get("duration") or 0) or probe_media(src)["duration"],
+                           lambda f: self.job.update(percent=f * 100))
+            except BaseException:
+                out.unlink(missing_ok=True)
+                raise
+            if src.suffix.lower() != ".mp4":
+                final = src.with_suffix(".mp4")
+                out.replace(final)
+                info.update(filepath=str(final), ext="mp4")
+                return [str(src)], info
+            out.replace(src)
+        return [], info
+
+
+def ffmpeg_run(job, src, args, out, seconds, on_fraction, seek=()):
+    """Run ffmpeg on one file, reporting progress and obeying «cancel»."""
+    import subprocess
+    cmd = [FFMPEG, "-hide_banner", "-y", "-nostats", "-progress", "pipe:1", *seek, "-i", str(src), *args, str(out)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                            text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    job["_proc"] = proc
+    err_tail = []
+    reader = threading.Thread(target=lambda: err_tail.extend(proc.stderr.read().splitlines()[-15:]), daemon=True)
+    reader.start()
+    for line in proc.stdout:
+        if job.get("cancel"):
+            proc.kill()
+            proc.wait()
+            raise Cancelled()
+        if line.startswith(("out_time_us=", "out_time_ms=")):
+            try:
+                t = int(line.split("=", 1)[1]) / 1e6
+            except ValueError:
+                continue
+            with JOBS_LOCK:
+                on_fraction(min(1.0, max(0.0, t / seconds)) if seconds else 0)
+    code = proc.wait()
+    reader.join(5)
+    if code != 0 or not Path(out).exists():
+        raise RuntimeError("فشل ffmpeg: " + " ".join(err_tail[-3:]))
+
+
 def record_download(ydl, info, job):
     fp = info.get("filepath") or info.get("_filename")
     key = archive_key(ydl, info)
@@ -1416,7 +1722,10 @@ def build_download_opts(req, job, logger):
         opts["external_downloader"] = {"http": ARIA2C, "https": ARIA2C}
         opts["concurrent_fragment_downloads"] = max(4, min(16, int(SETTINGS.get("accel_conns") or 8)))
 
-    container = req.get("container") or "mp4"          # mp4 | mkv | original
+    container = req.get("container") or "mp4"          # mp4 | mkv | original | edit (H.264 + AAC for editing programs)
+    editor = container == "edit"
+    if editor:
+        container = "mp4"
     audio_conv = req.get("audio_convert") or "original"  # original|mp3|m4a|opus|flac|wav
     audio_q = str(req.get("audio_quality") or "0")       # 0 = best VBR, or kbps
     want_subs = bool(req.get("subs"))
@@ -1439,7 +1748,15 @@ def build_download_opts(req, job, logger):
             fmt = f"{fid}+ba[ext=m4a]/{fid}+ba" if container == "mp4" else f"{fid}+ba"
         else:
             fmt = fid
+    if editor and kind != "audio":
+        # the same resolution in H.264 when the site has it, so most videos need no conversion at all
+        opts["format_sort"] = ["res", "hdr:SDR", "fps", "vcodec:h264", "acodec:aac"]
+        job["_editor"] = True
+    else:
+        job.pop("_editor", None)
     opts["format"] = fmt
+    if req.get("playlist") and req.get("items"):
+        opts["playlist_items"] = check_items(req["items"])
 
     # --- clip (feature: download only part of the video)
     start, end = parse_time(req.get("clip_start")), parse_time(req.get("clip_end"))
@@ -1471,7 +1788,7 @@ def build_download_opts(req, job, logger):
     elif req.get("name"):
         # a stream caught on a web page: name it after the page, not after "master.m3u8"
         import hashlib
-        tag = hashlib.sha1(req["url"].encode()).hexdigest()[:6]
+        tag = req.get("name_tag") or hashlib.sha1(req["url"].encode()).hexdigest()[:6]  # (kept when the link is replaced)
         opts["outtmpl"] = {"default": f"{safe_name(req['name'], 120)} [{tag}]{quality_part}{clip_suffix}.%(ext)s"}
     else:
         # never start the template with a field that can be empty followed by "/" — that makes an absolute path
@@ -1706,6 +2023,8 @@ def next_step(job, req, flags, failed_text, empty, alts):
 
 def run_job(job_id):
     job = JOBS[job_id]
+    if POWER["when_done"]:
+        POWER["had_work"] = True  # (a tiny download can be over before power_loop looks)
     req = job["_req"]
 
     def check_cancel():
@@ -1755,7 +2074,17 @@ def run_job(job_id):
         TMP_COOKIE_JOBS[job["_thread"]] = job
         if req.get("tool"):
             run_tool_job(job, req)
+            finalize_file(job)
             return
+        if not req.get("kind") and cloud_link(req["url"]):
+            c = cloud_info(req["url"])
+            if c and c["type"] == "playlist":  # a shared folder: one download for each file
+                n = cloud_folder_jobs(req)["count"]
+                with JOBS_LOCK:
+                    job.update(status="done", stage=f"أُضيف {n} ملف من المجلد إلى الطابور", percent=100, title=c["title"])
+                return
+            if c:
+                req.update(kind="file")
         attempts = job.setdefault("attempts", [])
         alts = [a for a in (req.get("alt_streams") or []) if a.get("url") and a["url"] != req["url"]][:3]
         if req.get("live"):
@@ -1784,6 +2113,10 @@ def run_job(job_id):
                     opts["postprocessor_hooks"] = [pp_hook]
                     with yt_dlp.YoutubeDL(opts) as ydl:
                         ydl.add_post_processor(HistoryPP(ydl, job), when="after_move")
+                        if job.get("_editor") and FFMPEG:  # first: before the subtitles, cover and chapters are added
+                            ydl.add_post_processor(EditorPP(ydl, job))
+                            steps = ydl._pps["post_process"]
+                            steps.insert(0, steps.pop())
                         code = ydl.download([attempt_req["url"], *(attempt_req.get("extra_urls") or [])])
             except Cancelled:
                 raise
@@ -1819,6 +2152,7 @@ def run_job(job_id):
             with JOBS_LOCK:
                 job.update(status="starting", stage=stage, failed=0, errors=[], percent=0, speed=None, eta=None,
                            done_count=0, skipped=0)
+        finalize_file(job)
         job["method"] = method_label(flags)
         if flags.get("_use_proxy") or (proxy_value() and SETTINGS.get("proxy_mode") == "always"):
             job["via_proxy"] = True
@@ -1844,6 +2178,7 @@ def run_job(job_id):
             else:
                 job.update(status="done", stage="اكتمل ✓", percent=100, speed=None, eta=None)
         if job["status"] == "done" and job.get("file") and not job.get("many"):
+            finalize_file(job)  # (a name given in the last moment)
             after_download(job, req)
     except Cancelled:
         with JOBS_LOCK:
@@ -2007,6 +2342,18 @@ def tool_plan(req):
         args = ["-vf", f"scale=-2:'min({h},ih)'", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
                 "-profile:v", "high", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", abr, "-movflags", "+faststart"]
         return ("تحويل " + label), [(args, out)], info["duration"]
+    if op == "edit":
+        if not info["video"]:
+            raise ValueError("هذا الملف ليس فيديو.")
+        args = editor_args(src)
+        if not args:
+            if src.suffix.lower() in (".mp4", ".mov", ".m4v"):
+                raise ValueError("هذا الملف جاهز للمونتاج أصلاً (H.264 + AAC) ولا يحتاج تحويلاً.")
+            args = ["-map", "0:V:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart"]
+        elif src.suffix.lower() not in (".mp4", ".mov", ".m4v"):  # other containers hold subtitle types MP4 can't
+            args = [x for i, x in enumerate(args) if not (x in ("0:s?", "-c:s") or args[i - 1] == "-c:s"
+                                                          or (x == "-map" and args[i + 1] == "0:s?"))]
+        return "تحويل للمونتاج", [(args, _free_name(d / f"{stem} (edit).mp4"))], info["duration"]
     if op == "audio":
         fmt = req.get("format") if req.get("format") in AUDIO_CODECS else "mp3"
         out = _free_name(d / f"{stem}.{fmt}")
@@ -2031,7 +2378,6 @@ def tool_plan(req):
 
 
 def run_tool_job(job, req):
-    import subprocess
     desc, steps, dur = tool_plan(req)
     src = Path(req["input"])
     with JOBS_LOCK:
@@ -2041,32 +2387,12 @@ def run_tool_job(job, req):
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(out.stem + ".part" + out.suffix)
         seek = args[:4] if args[:1] == ["-ss"] else []
-        rest = args[4:] if seek else args
-        cmd = [FFMPEG, "-hide_banner", "-y", "-nostats", "-progress", "pipe:1", *seek, "-i", str(src), *rest, str(tmp)]
-        piece = float(args[3]) if seek else dur
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
-        job["_proc"] = proc
-        err_tail = []
-        threading.Thread(target=lambda: err_tail.extend(proc.stderr.read().splitlines()[-15:]), daemon=True).start()
-        for line in proc.stdout:
-            if job.get("cancel"):
-                proc.kill()
-                proc.wait()
-                tmp.unlink(missing_ok=True)
-                raise Cancelled()
-            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
-                try:
-                    t = int(line.split("=", 1)[1]) / 1e6
-                except ValueError:
-                    continue
-                frac = min(1.0, t / piece) if piece else 0
-                with JOBS_LOCK:
-                    job["percent"] = (done_parts + frac) / total * 100
-        code = proc.wait()
-        if code != 0 or not tmp.exists():
+        try:
+            ffmpeg_run(job, src, args[4:] if seek else args, tmp, float(args[3]) if seek else dur,
+                       lambda f, d=done_parts: job.update(percent=(d + f) / total * 100), seek)
+        except BaseException:
             tmp.unlink(missing_ok=True)
-            raise RuntimeError("فشل ffmpeg: " + " ".join(err_tail[-3:]))
+            raise
         tmp.replace(out)
         done_parts += 1
         history_add({"key": None, "title": out.stem, "file": str(out), "quality": desc,
@@ -2688,6 +3014,331 @@ def resume_job(j):
     return False
 
 
+# ---------------------------------------------------------------- managing the queue: order, name, folder, link
+def job_order(j):
+    return float(j.get("order") or j.get("created") or 0)
+
+
+def waiting_jobs():
+    return sorted((j for j in JOBS.values() if j["status"] in ("queued", PAUSED)), key=job_order)
+
+
+def reorder_job(job_id, before=None):
+    """Put a waiting download just before another one (no «before»: at the end)."""
+    with QUEUE:
+        jobs = waiting_jobs()
+        j = next((x for x in jobs if x["id"] == job_id), None)
+        if not j:
+            raise ValueError("بدأ هذا التنزيل بالفعل، فلا يمكن تغيير ترتيبه.")
+        if before == job_id:
+            return
+        slots = sorted(job_order(x) for x in jobs)
+        for i in range(1, len(slots)):  # two equal places would make the order ambiguous
+            slots[i] = max(slots[i], slots[i - 1] + 0.001)
+        jobs.remove(j)
+        at = next((i for i, x in enumerate(jobs) if x["id"] == before), len(jobs))
+        jobs.insert(at, j)
+        for x, o in zip(jobs, slots):
+            x["order"] = o
+        QUEUE.notify_all()
+
+
+def finalize_file(job, strict=False):
+    """Give a finished file the name / folder chosen while it was downloading (its .srt files go with it).
+    If that fails the download still counts as done, with a note (strict: raise instead)."""
+    req = job["_req"]
+    name, folder, src = req.get("final_name"), req.get("final_dir"), job.get("file")
+    if not (name or folder) or not src or not os.path.isfile(src) or job.get("many"):
+        return
+    src = Path(src)
+    try:
+        d = Path(folder) if folder else src.parent
+        d.mkdir(parents=True, exist_ok=True)
+        stem = name or src.stem
+        if (d / (stem + src.suffix)) != src:
+            dst = d / (stem + src.suffix)
+            if not (dst.exists() and os.path.samefile(dst, src)):  # (only the letter case changed: same file)
+                dst = _free_name(dst)
+            side = [f for f in src.parent.iterdir() if f.is_file() and f.name.startswith(src.stem + ".")
+                    and f != src and f.suffix.lower() in (".srt", ".vtt", ".ass", ".lrc")]
+            shutil.move(str(src), str(dst))
+            for f in side:
+                extra = _free_name(d / (dst.stem + f.name[len(src.stem):]))
+                shutil.move(str(f), str(extra))
+            with HISTORY_LOCK:
+                HISTORY.execute("UPDATE history SET file=?, title=? WHERE file=?",
+                                (str(dst), name or (job.get("title") or dst.stem), str(src)))
+                HISTORY.commit()
+            with JOBS_LOCK:
+                job.update(file=str(dst), outdir=str(d))
+        if name:
+            with JOBS_LOCK:
+                job["title"] = name
+        req.pop("final_name", None)
+        req.pop("final_dir", None)
+        job.pop("new_name", None)
+        job.pop("new_dir", None)
+    except OSError as e:
+        log(f"[rename] {e}")
+        for k in ("final_name", "final_dir"):
+            req.pop(k, None)
+        for k in ("new_name", "new_dir"):
+            job.pop(k, None)
+        why = "تعذّر تغيير الاسم أو النقل — قد يكون الملف مفتوحاً في برنامج آخر، أو المجلد غير متاح."
+        if strict:
+            raise ValueError(why) from e
+        with JOBS_LOCK:
+            job["error"] = why
+
+
+def _single_job(job_id):
+    j = JOBS.get(job_id)
+    if not j:
+        raise ValueError("المهمة غير موجودة.")
+    if j.get("many") or j.get("gallery") or (j["_req"].get("kind") == "gallery"):
+        raise ValueError("هذا متاح للملف الواحد فقط، وليس للقوائم والمعارض.")
+    if j["status"] in ("error", "cancelled"):
+        raise ValueError("هذا التنزيل لم يكتمل — أعد المحاولة أولاً.")
+    return j
+
+
+def rename_job(job_id, name=None, folder=None):
+    """While it downloads the wish is kept and carried out at the end; a finished file is changed right away."""
+    with JOBS_LOCK:
+        j = _single_job(job_id)
+        req = j["_req"]
+        if name is not None:
+            name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", str(name)).strip(" .")
+            ext = Path(j.get("file") or "").suffix
+            if ext and name.lower().endswith(ext.lower()):
+                name = name[:-len(ext)].rstrip(" .")
+            name = name[:150]
+            if not name.strip(" ._"):
+                raise ValueError("اكتب اسماً للملف.")
+            req["final_name"] = j["new_name"] = name
+        if folder is not None:
+            d = Path(os.path.expanduser(str(folder).strip()))
+            if not d.is_absolute():
+                raise ValueError("اختر مجلداً.")
+            d.mkdir(parents=True, exist_ok=True)
+            req["final_dir"] = j["new_dir"] = str(d)
+        finished = j["status"] == "done"
+    if finished:
+        finalize_file(j, strict=True)
+    return {"ok": True, "now": finished}
+
+
+def swap_link(job_id, url):
+    """A new link in place of one that failed (usually expired). The same choices, place and folder are kept, and what
+    was already downloaded of a direct file or a caught stream is continued."""
+    url = str(url or "").strip()
+    if not re.match(r"^https?://\S+$", url):
+        raise ValueError("ضع رابطاً يبدأ بـ http أو https.")
+    with QUEUE:
+        j = JOBS.get(job_id)
+        if not j:
+            raise ValueError("المهمة غير موجودة.")
+        if j["status"] not in ("error", "cancelled", PAUSED):
+            raise ValueError("أوقف التنزيل مؤقتاً أولاً، ثم استبدل الرابط.")
+        req = j["_req"]
+        if req.get("tool") or req.get("sub_id"):
+            raise ValueError("لا يمكن استبدال رابط هذه المهمة.")
+        old = req["url"]
+        if req.get("kind") == "file":
+            if req.get("part_name") and not cloud_link(url):
+                req.update(filename=req["part_name"], swapped=True)
+        elif req.get("name"):
+            import hashlib
+            req.setdefault("name_tag", hashlib.sha1(old.encode()).hexdigest()[:6])
+        elif req.get("mode") == "format" and site_of(old) != site_of(url):
+            # the chosen format's number belongs to the old site: take the same height on the new one
+            h = re.match(r"(\d{3,4})p", j.get("label") or "")
+            audio = req.get("kind") == "audio"
+            req.update(mode="preset", preset="audio" if audio else h.group(1) if h else "best")
+            req.pop("format_id", None)
+            req.pop("kind", None)
+        if site_of(old) != site_of(url):
+            req.pop("headers", None)  # the old site's own headers
+        for k in ("alt_streams", "start_at"):
+            req.pop(k, None)
+        req["url"] = url
+        if req.get("title") == old:
+            req["title"] = url
+        if j.get("title") == old:
+            j["title"] = url
+        for k in ("error", "errors", "failed", "skipped", "attempts", "method", "method_now", "finished", "_notified",
+                  "via_proxy", "via_cookies", "start_at", "_pause_at", "_stop_sent", "gallery", "file"):
+            j.pop(k, None)
+        j.update(url=url, status="queued", stage="في الطابور — برابط جديد", cancel=False, pause=False, percent=0,
+                 speed=None, eta=None)
+        QUEUE.notify_all()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- awake while downloading, sleep when done, progress
+POWER = {"awake": False, "proc": None, "when_done": "", "had_work": False, "sleep_at": None}
+SLEEP_DELAY = float(os.environ.get("MO_SLEEP_DELAY", 60))
+
+
+def set_awake(on):
+    """Keep the computer (not its screen) from sleeping. Always called from the same thread: Windows ties it to it."""
+    import subprocess
+    if on == POWER["awake"]:
+        return
+    POWER["awake"] = on
+    try:
+        if SYSTEM == "Windows":
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000000 | (0x00000001 if on else 0)))
+        elif on:
+            cmd = (["caffeinate", "-i", "-w", str(os.getpid())] if SYSTEM == "Darwin" else
+                   ["systemd-inhibit", "--what=idle:sleep", "--who=" + APP_NAME, "--why=Downloading", "tail",
+                    f"--pid={os.getpid()}", "-f", "/dev/null"])
+            if shutil.which(cmd[0]):
+                POWER["proc"] = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                 stderr=subprocess.DEVNULL)
+        elif POWER["proc"]:
+            POWER["proc"].terminate()
+            POWER["proc"].wait(5)
+            POWER["proc"] = None
+    except Exception as e:  # noqa: BLE001
+        log(f"[power] {e}")
+
+
+def sleep_now():
+    import subprocess
+    log("[power] going to sleep")
+    test = os.environ.get("MO_SLEEP_FILE")  # the tests must not put the machine to sleep
+    if test:
+        Path(test).write_text("sleep", encoding="utf-8")
+        return
+    try:
+        if SYSTEM == "Windows":
+            import ctypes
+            ok = ctypes.windll.powrprof.SetSuspendState(0, 0, 0)  # 0 = sleep, not hibernate
+            if not ok:
+                log(f"[power] Windows refused to sleep: {ctypes.get_last_error()}")
+        else:
+            subprocess.run(["pmset", "sleepnow"] if SYSTEM == "Darwin" else ["systemctl", "suspend"], timeout=20)
+    except Exception as e:  # noqa: BLE001
+        log(f"[power] could not sleep: {e}")
+
+
+def soon():
+    """Something is downloading now or will within 12 hours (a download planned for next week shouldn't count)."""
+    with JOBS_LOCK:
+        return any(j["status"] in RUNNING or j["status"] == "queued"
+                   and float(j["_req"].get("start_at") or 0) < time.time() + 12 * 3600 for j in JOBS.values())
+
+
+def power_loop():
+    while True:
+        try:
+            work = busy()
+            set_awake(bool((work and soon() or POWER["sleep_at"] or POWER.get("test")) and SETTINGS.get("keep_awake", True)))
+            if not POWER["when_done"]:
+                POWER.update(had_work=False, sleep_at=None)
+            elif work:
+                POWER.update(had_work=True, sleep_at=None)
+            elif POWER["had_work"] and not POWER["sleep_at"]:
+                POWER["sleep_at"] = time.time() + SLEEP_DELAY
+                notify(T("انتهت كل التنزيلات"), T("سيدخل الجهاز في السكون بعد دقيقة — يمكنك الإلغاء من البرنامج."))
+            elif POWER["sleep_at"] and time.time() >= POWER["sleep_at"]:
+                POWER.update(when_done="", had_work=False, sleep_at=None)  # once: not again after waking up
+                set_awake(False)
+                sleep_now()
+        except Exception as e:  # noqa: BLE001
+            log(f"[power] {e}")
+        time.sleep(1)
+
+
+def overall_progress():
+    """0–100 over everything that is running, -1 when running without a known size, None when idle."""
+    with JOBS_LOCK:
+        run = [j for j in JOBS.values() if j["status"] in RUNNING]
+        known = [float(j["percent"]) for j in run if j.get("percent") is not None]
+    if not run:
+        return None
+    return sum(known) / len(known) if known else -1
+
+
+class WinTaskbar:
+    """The green progress on the app's taskbar button (ITaskbarList3), called directly: nothing extra to install."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.c = ctypes
+        ole = ctypes.OleDLL("ole32")
+        ole.CoInitialize(None)
+
+        def guid(x):
+            b = (ctypes.c_byte * 16)()
+            ole.CLSIDFromString(ctypes.c_wchar_p(x), ctypes.byref(b))
+            return b
+        self.p = ctypes.c_void_p()
+        ole.CoCreateInstance(ctypes.byref(guid("{56FDF344-FD6D-11d0-958A-006097C9A090}")), None, 1,
+                             ctypes.byref(guid("{EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF}")), ctypes.byref(self.p))
+        vt = ctypes.cast(ctypes.cast(self.p, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        hr = ctypes.c_long
+        ctypes.WINFUNCTYPE(hr, ctypes.c_void_p)(vt[3])(self.p)
+        self._value = ctypes.WINFUNCTYPE(hr, ctypes.c_void_p, wintypes.HWND, ctypes.c_ulonglong, ctypes.c_ulonglong)(vt[9])
+        self._state = ctypes.WINFUNCTYPE(hr, ctypes.c_void_p, wintypes.HWND, ctypes.c_int)(vt[10])
+
+    def hwnd(self):
+        try:  # the window itself; by title only as a fallback (a folder window can have the same title)
+            return UI["win"].native.Handle.ToInt64()
+        except Exception:  # noqa: BLE001
+            pass
+        find = self.c.windll.user32.FindWindowW
+        find.restype = self.c.c_void_p
+        return find(None, APP_NAME)
+
+    def show(self, pct):
+        h = self.hwnd()
+        if not h:
+            return False
+        if pct is None:
+            return self._state(self.p, h, 0) == 0
+        if pct < 0:
+            return self._state(self.p, h, 1) == 0
+        return self._state(self.p, h, 2) == 0 and self._value(self.p, h, int(pct * 10), 1000) == 0
+
+
+def mac_dock_badge(text):
+    import AppKit
+    AppKit.NSApplication.sharedApplication().dockTile().setBadgeLabel_(text)
+
+
+def icon_progress_loop():
+    """Progress on the app's icon: a bar on the Windows taskbar button, the percentage on the Mac's Dock icon."""
+    if SYSTEM not in ("Windows", "Darwin"):
+        return
+    last, bar = None, None
+    while True:
+        time.sleep(1)
+        if not UI["win"]:
+            continue
+        pct = UI.get("test_progress") if SELFTEST else overall_progress()
+        shown = None if pct is None else round(pct, 1) if SYSTEM == "Windows" else ("…" if pct < 0 else f"{int(pct)}%")
+        if shown == last:
+            continue
+        try:
+            if SYSTEM == "Windows":
+                bar = bar or WinTaskbar()
+                ok = bar.show(pct)
+            else:
+                _on_main_thread(lambda t=shown: mac_dock_badge(t))
+                ok = True
+            UI["icon_progress"] = (pct, ok)
+            if ok:
+                last = shown
+        except Exception as e:  # noqa: BLE001
+            log(f"[icon] progress not available: {e}")
+            UI["icon_progress"] = (pct, False)
+            return
+
+
 def pause_all():
     with QUEUE:
         n = sum(pause_job(j) for j in list(JOBS.values()))
@@ -2702,7 +3353,7 @@ def resume_all():
 
 
 # ---------------------------------------------------------------- the queue survives closing the app
-SAVED_JOB_KEYS = ("id", "title", "url", "created", "label", "source", "source_label", "sub_id", "many", "done_keys",
+SAVED_JOB_KEYS = ("order", "new_name", "new_dir", "id", "title", "url", "created", "label", "source", "source_label", "sub_id", "many", "done_keys",
                   "done_count")
 
 
@@ -2797,7 +3448,7 @@ def scheduler_loop():
                 continue
             now = time.time()
             queued = sorted((j for j in JOBS.values() if j["status"] == "queued"
-                             and float((j.get("_req") or {}).get("start_at") or 0) <= now), key=lambda j: j["created"])
+                             and float((j.get("_req") or {}).get("start_at") or 0) <= now), key=job_order)
             for j in queued[:slots]:
                 j.update(status="starting", stage="جارٍ التحضير", started=time.time())
                 threading.Thread(target=run_job, args=(j["id"],), daemon=True).start()
@@ -3580,6 +4231,46 @@ def _selftest_dock_reopen(win):
     return "FAIL(not-shown)"
 
 
+def _selftest_progress():
+    """CI: progress shown on the taskbar button / Dock icon, then taken away."""
+    res = []
+    for value in (42.0, None):
+        UI["test_progress"] = value
+        for _ in range(16):
+            time.sleep(0.5)
+            if (UI.get("icon_progress") or ("",))[0] == value:
+                break
+        got = UI.get("icon_progress")
+        ok = bool(got and got[0] == value and got[1])
+        if ok and SYSTEM == "Darwin":
+            time.sleep(0.5)
+            import AppKit
+            label = AppKit.NSApplication.sharedApplication().dockTile().badgeLabel()
+            ok = (str(label) == "42%") if value else not label
+        res.append(ok)
+    return "OK" if all(res) else f"FAIL{res}"
+
+
+def _selftest_awake():
+    """CI: ask the system itself whether something keeps it awake (powercfg / pmset), and that it stops afterwards."""
+    import subprocess
+
+    def held():
+        cmd = ["powercfg", "/requests"] if SYSTEM == "Windows" else ["pmset", "-g", "assertions"]
+        t = subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW).stdout
+        if SYSTEM == "Windows":
+            return Path(sys.executable).name.lower() in t.lower()
+        return bool(re.search(r"PreventUserIdleSystemSleep.*caffeinate|caffeinate.*PreventUserIdleSystemSleep", t))
+    before = held()
+    POWER["test"] = True
+    time.sleep(3)
+    during = held()
+    POWER["test"] = False
+    time.sleep(3)
+    res = (before, during, held())
+    return "OK" if res == (False, True, False) else f"FAIL{res}".replace(" ", "")
+
+
 def window_wanted():
     return SETTINGS.get("ui", "window") == "window" and not os.environ.get("MD_NO_WINDOW")
 
@@ -3622,6 +4313,8 @@ def run_window(url, hidden):
                     pass
                 time.sleep(1)
             extra = f" tray={'OK' if UI.get('tray') is not None else 'none'}"
+            if SYSTEM in ("Windows", "Darwin"):
+                extra += " progress=" + _selftest_progress() + " awake=" + _selftest_awake()
             if ok and SYSTEM == "Darwin":
                 extra += " reopen=" + _selftest_dock_reopen(win)
             Path(SELFTEST).write_text(f"{'OK' if ok else 'FAIL'} gui={UI.get('gui')} title={title!r}{extra}\n", encoding="utf-8")
@@ -3976,8 +4669,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         if u.path == "/api/jobs":
             with JOBS_LOCK:
-                jobs = sorted(JOBS.values(), key=lambda j: j["created"], reverse=True)[:200]
-                return self._send(200, {"jobs": [public_job(j) for j in jobs]})
+                # as they happen: running, then waiting in their turn, then what is finished (newest first)
+                run = sorted((j for j in JOBS.values() if j["status"] in RUNNING), key=lambda j: j.get("started") or 0)
+                fin = sorted((j for j in JOBS.values() if j["status"] in FINISHED),
+                             key=lambda j: j.get("finished") or j["created"], reverse=True)
+                jobs = (run + waiting_jobs() + fin)
+                return self._send(200, {"jobs": [public_job(j) for j in jobs[:500]], "total": len(jobs),
+                                        "when_done": POWER["when_done"],
+                                        "sleep_in": max(0, int(POWER["sleep_at"] - time.time())) if POWER["sleep_at"] else None})
         if u.path == "/api/status":
             return self._send(200, {
                 "app": APP_VERSION, "ytdlp": ENGINE["version"], "pending": ENGINE["pending"], "frozen": FROZEN,
@@ -3989,7 +4688,7 @@ class Handler(BaseHTTPRequestHandler):
                 "engine": {"channel": SETTINGS.get("engine_channel", "stable"), "updating": ENGINE["updating"],
                            "msg": ENGINE["msg"], "pending": ENGINE["pending"]},
                 "clip": CLIP["suggest"] if CLIP["suggest"] and time.time() - CLIP["suggest"]["ts"] < 180 else None,
-                "phone": {"on": bool(PHONE["server"]), "url": phone_url()},
+                "phone": {"on": bool(PHONE["server"]), "url": phone_url()}, "awake": POWER["awake"],
                 "update": {k: v for k, v in UPDATE.items() if k != "file"},
                 "tpl_example": tpl_example(SETTINGS.get("name_tpl"), SETTINGS.get("folder_tpl")),
                 "presets": {k: v["label"] for k, v in TOOL_PRESETS.items()},
@@ -4024,7 +4723,22 @@ class Handler(BaseHTTPRequestHandler):
             p = self.path
             if p == "/api/info":
                 return self._send(200, get_info(req))
+            if p == "/api/reorder":
+                reorder_job(req.get("id"), req.get("before"))
+                return self._send(200, {"ok": True})
+            if p == "/api/rename":
+                return self._send(200, rename_job(req.get("id"), name=req.get("name") or ""))
+            if p == "/api/move":
+                return self._send(200, rename_job(req.get("id"), folder=req.get("outdir") or ""))
+            if p == "/api/swap":
+                return self._send(200, swap_link(req.get("id"), req.get("url")))
+            if p == "/api/when_done":
+                POWER.update(when_done="sleep" if req.get("action") == "sleep" else "", had_work=busy(), sleep_at=None)
+                return self._send(200, {"ok": True, "when_done": POWER["when_done"]})
+            if p == "/api/download" and req.get("playlist") and (cloud_link(req.get("url")) or {}).get("kind") == "folder":
+                return self._send(200, cloud_folder_jobs(req))
             if p == "/api/download":
+                check_items(req.get("items"))
                 src = "playlist" if req.get("playlist") else "single"
                 return self._send(200, {"id": new_job(req, label=req.get("label") or "", source=src,
                                                       source_label="قائمة تشغيل" if req.get("playlist") else "")})
@@ -4187,7 +4901,7 @@ class Handler(BaseHTTPRequestHandler):
                     changed["name_tpl"] = tpl_check(req["name_tpl"])
                 if "folder_tpl" in req:
                     changed["folder_tpl"] = tpl_check(req["folder_tpl"], folder=True)
-                for k in ("notify", "clipboard", "phone"):
+                for k in ("notify", "clipboard", "phone", "keep_awake"):
                     if k in req:
                         changed[k] = bool(req[k])
                 if "phone_pin" in req:
@@ -4396,7 +5110,8 @@ def main():
     restore_queue()
     threading.Thread(target=register_native_host, daemon=True).start()
     phone_apply()
-    for target in (scheduler_loop, subs_loop, engine_update_check, fetch_aria2_windows, clipboard_loop, update_loop):
+    for target in (scheduler_loop, subs_loop, engine_update_check, fetch_aria2_windows, clipboard_loop, update_loop, power_loop,
+                   icon_progress_loop):
         threading.Thread(target=target, daemon=True).start()
     print("=" * 60)
     print(f"  MO Downloader {APP_VERSION} is running:  {url}")
