@@ -1891,6 +1891,8 @@ def run_gallery_job(job, req, flags):
     ua = (req.get("headers") or {}).get("User-Agent")
     if ua:
         args += ["--user-agent", ua]
+    if req.get("first_only"):  # the browser extension's «one file for each click»
+        args += ["--range", "1"]
     args += ["--", url]
     env = os.environ.copy()
     env["MO_GDL_OUT"] = str(out)

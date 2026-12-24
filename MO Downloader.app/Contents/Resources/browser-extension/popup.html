@@ -39,6 +39,7 @@
   .media{max-height:240px}
   .opts{display:grid;gap:6px;font-size:13px}
   .opts label{display:flex;gap:8px;align-items:center;cursor:pointer}
+  .opts .man{background:var(--soft);border-radius:8px;padding:7px 8px;margin-bottom:2px}
   .job{padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}
   .job:first-of-type{border-top:0}
   .job .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
@@ -75,8 +76,9 @@
 
   <h4><span>الإعدادات</span></h4>
   <div class="opts">
+    <label class="man" title="لا ينزل شيء إلا بضغطة منك، وكل ضغطة تنزّل ملفاً واحداً فقط"><input type="checkbox" id="o-manualOnly"> <b>إيقاف التنزيل التلقائي للصور والفيديوهات</b></label>
     <label title="عند إيقافها لا تجمع الإضافة أي ملف من الصفحات، وتختفي القائمة والرقم على الأيقونة"><input type="checkbox" id="o-sniff"> جمع كل الفيديوهات المحتملة من الصفحة</label>
-    <label title="عند إيقافها تنزّل الضغطة الواحدة أول فيديو في الصفحة فقط. قوائم تشغيل يوتيوب لا تتأثر"><input type="checkbox" id="o-allVideos"> تنزيل كل فيديوهات الصفحة بضغطة واحدة</label>
+    <label title="عند إيقافها تنزّل الضغطة الواحدة أول فيديو أو صورة في الصفحة فقط. قوائم تشغيل يوتيوب لا تتأثر"><input type="checkbox" id="o-allVideos"> تنزيل كل فيديوهات وصور الصفحة بضغطة واحدة</label>
     <label><input type="checkbox" id="o-videoButton"> زر التنزيل فوق الفيديوهات</label>
     <label><input type="checkbox" id="o-imageButton"> زر التنزيل فوق الصور</label>
     <label><input type="checkbox" id="o-capture"> تمرير تنزيلات المتصفح إلى MO Downloader</label>

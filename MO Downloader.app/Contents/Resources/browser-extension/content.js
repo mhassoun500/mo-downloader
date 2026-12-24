@@ -7,11 +7,11 @@
 
   const ext = globalThis.browser ?? chrome;
   const MIN_W = 220, MIN_H = 120, IMG_MIN = 180;
-  let opt = { videoButton: true, imageButton: true, sniff: true };
+  let opt = { videoButton: true, imageButton: true, sniff: true, manualOnly: false };
   try {
     ext.storage.local.get(opt).then((o) => (opt = o));
     ext.storage.onChanged.addListener((ch) => { for (const k in ch) if (k in opt) opt[k] = ch[k].newValue;
-      if (ch.sniff) { reported.clear(); if (opt.sniff) scanMedia(); } });
+      if (ch.sniff || ch.manualOnly) { reported.clear(); scanMedia(); } });
   } catch (e) {}
   const OPTIONS = [
     ["best", "⚡ أفضل جودة"],
@@ -252,7 +252,7 @@
     return m ? m[1].toUpperCase() : null;
   }
   function scanMedia() {
-    if (!opt.sniff) return; // switched off in the extension's settings
+    if (!opt.sniff || opt.manualOnly) return; // switched off in the extension's settings
     const items = [];
     const add = (u, kind) => {
       u = u && absUrl(u);

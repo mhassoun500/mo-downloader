@@ -220,6 +220,33 @@ async def main_async(app, home):
         rt.check("a page with several videos: only the first when the option is off", counts == {False: ("done", 1), True: ("done", 4)},
                  str(counts))
 
+        # --- «stop everything automatic»: nothing collected, browser downloads stay in the browser, one file for a click
+        await pop.evaluate("() => chrome.storage.local.set({capture: true, captureMinMB: 0, captureExts: ''})")
+        await pop.reload()
+        await pop.wait_for_timeout(600)
+        await pop.check("#o-manualOnly")
+        await em.reload()
+        lp = await ctx.new_page()
+        await lp.goto(SITE + "/pages/links.html")
+        have = {j["id"] for j in app.api("/api/jobs")["jobs"]}
+        await lp.click("#mp4")
+        await em.wait_for_timeout(3500)
+        new = [j for j in app.api("/api/jobs")["jobs"] if j["id"] not in have]
+        listed = (await msg({"type": "media", "tabId": t2}))["media"]
+        await msg({"type": "download", "tabId": t2, "url": SITE + "/list/four.html", "title": "Four", "preset": "360",
+                   "page": SITE + "/list/four.html"})
+        one = next(j for j in app.api("/api/jobs")["jobs"] if j["id"] not in have)
+        one = app.wait(one["id"])
+        rt.check("automatic downloading switched off: nothing without a click, one file for each click",
+                 not new and not listed and one.get("done_count") == 1 and await pop.is_disabled("#o-capture"),
+                 f"new={len(new)} listed={len(listed)} one={one.get('done_count')} {one.get('error')}")
+        await pop.uncheck("#o-manualOnly")
+        rt.check("…the other choices come back as they were", await pop.is_checked("#o-capture") and await pop.is_checked("#o-sniff")
+                 and await pop.is_enabled("#o-capture"), "")
+        await pop.evaluate("() => chrome.storage.local.set({capture: false})")
+        await pg.reload()
+        await pg.wait_for_timeout(2500)
+
         before = {j["id"] for j in app.api("/api/jobs")["jobs"]}
         await msg({"type": "download", "tabId": t1, "url": SITE + "/pages/player.html", "title": "Hidden Player Page",
                    "preset": "best", "page": SITE + "/pages/player.html"})

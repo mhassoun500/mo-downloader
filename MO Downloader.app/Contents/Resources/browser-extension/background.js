@@ -4,8 +4,9 @@ const PORTS = Array.from({ length: 10 }, (_, i) => 8765 + i); // the same ten po
 const NATIVE = "com.mo.downloader"; // helper registered by the app: starts it without the browser's "Open?" prompt
 const HEADERS = { "X-MO-Ext": "1", "Content-Type": "application/json" };
 const DEFAULTS = {
+  manualOnly: false, // «stop everything automatic»: overrides sniff, allVideos and capture (see options())
   sniff: true, // collect the videos found on each page (the popup's list and the number on the icon)
-  allVideos: true, // a page with several videos: one click downloads them all (off: only its first video)
+  allVideos: true, // a page with several videos / images: one click downloads them all (off: only the first)
   capture: false, videoButton: true, imageButton: true, sendCookies: true,
   // which browser downloads go to the app (when "capture" is on)
   captureMinMB: 2,
@@ -21,7 +22,10 @@ const PRESETS = [
   ["audio", "🎵 صوت MP3"],
 ];
 
-const options = () => ext.storage.local.get(DEFAULTS);
+async function options() {
+  const o = await ext.storage.local.get(DEFAULTS);
+  return o.manualOnly ? { ...o, sniff: false, allVideos: false, capture: false } : o;
+}
 // Safari lacks some APIs (downloads; sometimes storage.session / webRequest). Every optional feature checks first,
 // so a missing API can never stop the rest of this script (the popup's "is the app running?" included).
 const has = (obj, ...path) => path.reduce((o, k) => (o && o[k] != null ? o[k] : null), obj) != null;
@@ -203,9 +207,9 @@ function withTab(tabId, fn) {
 // «collect the videos of each page» can be switched off: then nothing is collected, and what was there is forgotten
 let sniffing = options().then((o) => o.sniff !== false, () => true);
 if (has(ext, "storage", "onChanged")) ext.storage.onChanged.addListener(async (ch) => {
-  if (!ch.sniff) return;
-  sniffing = Promise.resolve(ch.sniff.newValue !== false);
-  if (ch.sniff.newValue !== false) return;
+  if (!ch.sniff && !ch.manualOnly) return;
+  sniffing = options().then((o) => o.sniff !== false, () => true);
+  if (await sniffing) return;
   const tabs = await ext.tabs.query({}).catch(() => []);
   for (const t of tabs) withTab(t.id, () => saveMedia(t.id, []));
 });

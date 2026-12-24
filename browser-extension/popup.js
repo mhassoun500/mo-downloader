@@ -1,7 +1,7 @@
 const ext = globalThis.browser ?? chrome;
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = {
-  sniff: true, allVideos: true, capture: false, videoButton: true, imageButton: true, sendCookies: true,
+  manualOnly: false, sniff: true, allVideos: true, capture: false, videoButton: true, imageButton: true, sendCookies: true,
   captureMinMB: 2,
   captureExts: "mp4 mkv webm mov avi m4v ts mp3 m4a aac flac wav ogg opus zip rar 7z iso dmg exe msi apk",
   captureSkip: "",
@@ -165,15 +165,22 @@ async function go(preset) {
     if (!box) continue;
     if (typeof DEFAULTS[k] === "boolean") {
       box.checked = !!opts[k];
-      box.onchange = () => { ext.storage.local.set({ [k]: box.checked }); if (k === "capture") showCapture(); if (k === "sniff") showSniff(); };
+      box.onchange = () => { ext.storage.local.set({ [k]: box.checked }); if (k === "capture") showCapture(); if (k === "sniff" || k === "manualOnly") showSniff(); };
     } else {
       box.value = opts[k];
       box.onchange = () => ext.storage.local.set({ [k]: typeof DEFAULTS[k] === "number" ? Math.max(0, +box.value || 0) : box.value.trim() });
     }
   }
-  const showCapture = () => { $("captureOpts").style.display = $("o-capture").checked ? "" : "none"; };
+  const showCapture = () => { $("captureOpts").style.display = $("o-capture").checked && !$("o-manualOnly").checked ? "" : "none"; };
   showCapture();
-  const showSniff = () => { $("mediaBox").style.display = $("o-sniff").checked ? "" : "none"; qualities.clear(); };
+  const showSniff = () => {
+    const man = $("o-manualOnly").checked;
+    $("mediaBox").style.display = $("o-sniff").checked && !man ? "" : "none"; qualities.clear();
+    for (const k of ["sniff", "allVideos", "capture"]) { // their own ticks are kept for when this is switched off again
+      $("o-" + k).disabled = man; $("o-" + k).closest("label").style.opacity = man ? 0.45 : "";
+    }
+    showCapture();
+  };
   showSniff();
 
   await refreshStatus();
