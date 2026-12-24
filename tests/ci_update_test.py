@@ -135,6 +135,22 @@ api("/api/update_check", {})
 went = wait(lambda: find_app() is None, 240)
 check("app found version 9.9, downloaded it and closed to install it", went and SERVED["downloads"] == 1,
       f"downloads served: {SERVED['downloads']}")
+
+
+def last_update():
+    """What the running app says it installed last ({} while it is closed or too busy to answer)."""
+    p = find_app()
+    try:
+        t = re.search(r'const TOKEN = "([^"]+)"', O.open(f"http://127.0.0.1:{p}/", timeout=5).read().decode()).group(1)
+        rq = urllib.request.Request(f"http://127.0.0.1:{p}/api/status", headers={"X-Token": t})
+        return json.loads(O.open(rq, timeout=10).read())["settings"].get("last_update") or {}
+    except Exception:
+        return {}
+
+
+# a busy computer can miss a ping while the new copy is still being put in place, which looks like «closed and open
+# again» too early: wait until the new copy itself reports the update
+wait(lambda: last_update().get("to") == "9.9" and (WIN or not marker.exists()), 300)
 back = wait(find_app, 300)
 check("app opened again by itself after the update", back, str(back))
 if WIN:
@@ -143,14 +159,7 @@ if WIN:
 else:
     check("the old copy was replaced by the one in the .dmg", not marker.exists(), str(marker))
 log = log_file.read_text(errors="replace") if log_file.exists() else ""
-last = {}
-if back:
-    try:
-        b2 = f"http://127.0.0.1:{back}"
-        t2 = re.search(r'const TOKEN = "([^"]+)"', O.open(b2 + "/").read().decode()).group(1)
-        last = json.loads(O.open(urllib.request.Request(b2 + "/api/status", headers={"X-Token": t2})).read())["settings"].get("last_update") or {}
-    except Exception as e:
-        last = {"error": str(e)}
+last = last_update()
 check("the app records that it installed 9.9 by itself", last.get("to") == "9.9" and last.get("auto") is True, str(last))
 if not WIN:
     check("the new copy is not blocked by macOS (no quarantine mark)",
