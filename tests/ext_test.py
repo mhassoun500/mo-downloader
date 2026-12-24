@@ -76,6 +76,10 @@ async def main_async(app, home):
         await pop.goto(f"chrome-extension://{eid}/popup.html")
         await pop.wait_for_timeout(600)
 
+        # every file the extension's own code asks for is there (Safari shows a missing one as an error)
+        asked = set(rt.re.findall(r'getURL\("([^"]+)"\)', (Path(EXT) / "background.js").read_text(encoding="utf-8")))
+        rt.check("no file of the extension is missing", asked and all((Path(EXT) / f).exists() for f in asked), str(asked))
+
         async def msg(m):
             return await pop.evaluate(f"() => new Promise(r => chrome.runtime.sendMessage({json.dumps(m)}, r))")
 

@@ -7,8 +7,8 @@
 برنامج شخصي لتنزيل الفيديو والصوت، مبني على yt-dlp، بواجهة ويب عربية (RTL) داخل نافذة خاصة به
 (pywebview)، يعمل على ويندوز وماك (Apple Silicon وIntel) ولينكس، ومعه إضافة متصفح.
 
-- الإصدار الحالي: **2.9.1** (رقم الإصدار في ملف `VERSION` فقط — غيّره هناك).
-- إضافة المتصفح: **1.6.0** (`browser-extension/manifest.json`).
+- الإصدار الحالي: **2.9.2** (رقم الإصدار في ملف `VERSION` فقط — غيّره هناك).
+- إضافة المتصفح: **1.6.1** (`browser-extension/manifest.json`).
 - المستودع **عام** (يلزم للتحديث التلقائي): `mhassoun500/mo-downloader` — الفرع `main`. لا تضع فيه أي بيانات خاصة.
 
 ## الحالة
@@ -50,7 +50,7 @@ MO Downloader - Windows.bat, start_linux.sh   مشغّلات نسخة بايثو
 build-kit/build.py         بناء PyInstaller + المثبّت (يُشغَّل في CI)
 .github/workflows/build.yml  البناء والفحوص لثلاثة أنظمة + الاختبارات
 tests/run_tests.py         أكثر من 70 اختباراً شاملاً ضد موقع تجريبي محلي (tests/testsite.py)
-tests/ext_test.py          21 اختباراً للإضافة داخل Chromium (Playwright)
+tests/ext_test.py          22 اختباراً للإضافة داخل Chromium (Playwright)
 tests/ui_test.py           13 اختباراً لواجهة البرنامج داخل Chromium (السحب، الاختيار، التسمية، الإنجليزية)
 tests/test_errors.py       اختبارات تصنيف رسائل الخطأ
 tests/win_open_test.py     ويندوز فقط (في CI): فتح الملفات، استبدال نسخة بايثون، إصلاح الاختصارات

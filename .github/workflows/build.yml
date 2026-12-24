@@ -367,7 +367,7 @@ jobs:
                   assert json.loads(z.read("store.json"))["block_youtube"] is True
                   assert any("youtube" in x for c in m["content_scripts"] for x in c.get("exclude_matches", [])), "chrome: YouTube not excluded"
               else:
-                  assert "store.json" not in names, f
+                  assert json.loads(z.read("store.json"))["block_youtube"] is False, f
               print("OK", f, m["version"])
           PY
           V=$(cat VERSION); git archive --format=zip --prefix="MO Downloader $V/" -o "dist/MO-Downloader-$V.zip" HEAD

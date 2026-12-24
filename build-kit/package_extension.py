@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "browser-extension"
 DIST = ROOT / "dist"
-SKIP = {"store-ids.json", ".DS_Store"}
+SKIP = {"store-ids.json", "store.json", ".DS_Store"}
 
 
 def manifest_for(store):
@@ -51,8 +51,7 @@ def build(store, version, ext_version):
             if f.is_file() and f.name not in SKIP and f.name != "manifest.json":
                 z.write(f, f.relative_to(SRC).as_posix())
         z.writestr("manifest.json", json.dumps(manifest_for(store), ensure_ascii=False, indent=2))
-        if store == "chrome":
-            z.writestr("store.json", json.dumps({"block_youtube": True}))
+        z.writestr("store.json", json.dumps({"block_youtube": store == "chrome"}))
     print(f"{out.name}  (extension {ext_version})")
     return out
 

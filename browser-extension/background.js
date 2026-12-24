@@ -144,7 +144,8 @@ async function netscapeCookies(url) {
 const sameHost = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch (e) { return false; } };
 
 // one entry point for every kind of download: page (yt-dlp), media (a stream caught on the page), file
-// The Chrome Web Store copy does not download from YouTube (store policy); store.json is only in that package.
+// The Chrome Web Store copy does not download from YouTube (store policy); its store.json says so.
+// (Every copy has the file: Safari lists a missing one as an error of the extension.)
 const YT_RE = /^https?:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)(\/|$)/i;
 const STORE = fetch(ext.runtime.getURL("store.json")).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 async function storeAllows(...urls) {
