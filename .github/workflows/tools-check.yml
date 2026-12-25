@@ -1,0 +1,44 @@
+name: Check the conversion tools of a published release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        default: v2.9.2
+jobs:
+  tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install imageio-ffmpeg pillow
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          gh release download "${{ inputs.tag }}" -p "*-Setup.exe" -D dl
+          "$(ls dl/*-Setup.exe)" //VERYSILENT //SUPPRESSMSGBOXES //NORESTART
+          python tests/tools_app_test.py "$LOCALAPPDATA/Programs/MO Downloader/MO Downloader.exe" shots
+      - name: macOS
+        if: runner.os == 'macOS'
+        run: |
+          gh release download "${{ inputs.tag }}" -p "*-mac-x64.dmg" -D dl
+          mkdir -p "$RUNNER_TEMP/m"; hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/m" dl/*.dmg
+          ditto "$RUNNER_TEMP/m/MO Downloader.app" "/Applications/MO Downloader.app"
+          python tests/tools_app_test.py "/Applications/MO Downloader.app" shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tools-${{ matrix.os }}
+          retention-days: 3
+          path: shots
