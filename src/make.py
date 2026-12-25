@@ -10,6 +10,9 @@ version = (root / "VERSION").read_text(encoding="utf-8").strip()
 assert re.fullmatch(r"\d+(\.\d+){1,3}", version), version
 page = (src / "page.html").read_text(encoding="utf-8")
 assert '"""' not in page
+ids = re.findall(r'\bid="([\w-]+)"', page)
+twice = sorted({i for i in ids if ids.count(i) > 1})
+assert not twice, f"the same id on two elements (the second one's button would do nothing): {twice}"
 code = (src / "server.py").read_text(encoding="utf-8")
 code, n = re.subn(r'^APP_VERSION = "[^"]*"', f'APP_VERSION = "{version}"', code, count=1, flags=re.M)
 assert n == 1, "APP_VERSION line not found"

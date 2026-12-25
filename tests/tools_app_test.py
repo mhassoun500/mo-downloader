@@ -69,7 +69,7 @@ def choose(path):
     if WIN:
         ps = ("$w = New-Object -ComObject WScript.Shell; $ok = $false; foreach ($i in 1..20) { "
               "foreach ($t in 'Open','فتح') { if ($w.AppActivate($t)) { $ok = $true; break } }; if ($ok) { break }; Start-Sleep -m 500 }; "
-              "Start-Sleep -m 700; Set-Clipboard -Value $env:MO_PICK; $w.SendKeys('^v'); Start-Sleep -m 500; $w.SendKeys('{ENTER}'); \"dialog=$ok\"")
+              "Start-Sleep -m 700; $w.SendKeys('%n'); Start-Sleep -m 300; Set-Clipboard -Value $env:MO_PICK; $w.SendKeys('^v'); Start-Sleep -m 500; $w.SendKeys('{ENTER}'); \"dialog=$ok\"")
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
                            env={**os.environ, "MO_PICK": str(path)})
     else:

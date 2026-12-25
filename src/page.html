@@ -411,7 +411,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
         <input type="text" id="tin" class="grow ltr" placeholder="مسار الملف" spellcheck="false">
         <button class="ghost" id="tpick">اختيار ملف…</button>
       </div>
-      <p class="sub" id="tinfo"></p>
+      <p class="sub" id="tinfo" style="min-height:1.7em"></p>
       <div class="opts">
         <div class="opt"><label>العملية</label>
           <select id="top"><option value="compress">ضغط لحجم محدد</option><option value="resize">تغيير الدقة</option>
@@ -426,7 +426,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
           <select id="tpreset"><option value="mobile">للجوال (720p)</option><option value="tv">للتلفاز (1080p)</option></select></div>
         <div class="opt hidden" id="t-a"><label>صيغة الصوت</label><select id="tfmt" class="audioSel"></select></div>
       </div>
-      <div class="go"><span class="pick" id="tmsg"></span><button class="primary" id="tgo">ابدأ</button></div>
+      <div class="go"><span class="pick" id="tmsg"></span><button class="primary" id="toolgo">ابدأ</button></div>
       <p class="help">يُحفظ الناتج بجانب الملف الأصلي باسم جديد، ولا يتغيّر الأصل. ويظهر التقدّم في قائمة التنزيلات بالأسفل.</p>
     </section>
   </div>
@@ -1152,7 +1152,8 @@ $("top").onchange = toolUI;
 const fmtDur2 = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 async function probeTool() {
-  const p = $("tin").value.trim(); $("tinfo").textContent = ""; if (!p) return;
+  // the line keeps its height (style above): if it came and went, «Start» would move away under the pointer
+  const p = $("tin").value.trim(); if (!p) { $("tinfo").textContent = ""; return; }
   try {
     const r = await api("/api/probe", {path: p});
     $("tinfo").textContent = (r.video ? "فيديو " + (r.height ? r.height + "p" : "") : "صوت") + " · المدة " + fmtDur2(r.duration) +
@@ -1165,14 +1166,16 @@ $("tpick").onclick = async () => {
         if (r.path) { $("tin").value = r.path; probeTool(); } }
   catch (e) { $("tmsg").textContent = e.message; }
 };
-$("tgo").onclick = async () => {
+$("toolgo").onclick = async () => {
   const op = $("top").value, body = {tool: op, input: $("tin").value.trim()};
   if (op === "compress") body.target_mb = +$("tmb").value;
   if (op === "resize") body.height = +$("theight").value;
   if (op === "preset") body.preset = $("tpreset").value;
   if (op === "audio") body.format = $("tfmt").value;
+  clearTimeout(S.tmsgT);  // or the «started» message's timer would wipe the next message
+  if (!body.input) { $("tmsg").textContent = "اختر ملفاً أولاً."; return; }
   try { await api("/api/tool", body); $("tmsg").textContent = "✓ بدأ — تابع التقدّم في قائمة التنزيلات"; poll();
-        setTimeout(() => $("tmsg").textContent = "", 4000); }
+        S.tmsgT = setTimeout(() => $("tmsg").textContent = "", 4000); }
   catch (e) { $("tmsg").textContent = e.message; }
 };
 

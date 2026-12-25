@@ -1591,15 +1591,27 @@ class HistoryPP(PostProcessor):
         return [], info
 
 
+def audio_streams(report):
+    """Numbers of the sound tracks ffmpeg can read. New iPhones add a second, «spatial» one (apac) that it can't, and
+    it would choose that one by itself because it has more channels."""
+    return [int(n) for n, c in re.findall(r"Stream #0:(\d+)[^\n]*?: Audio: (\w+)", report) if c not in ("none", "apac")]
+
+
 def codecs_of(path):
     """(video codec, pixel format, audio codec) of a file, "" for what it doesn't have."""
     import subprocess
     r = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
                        encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
     v = next((m for m in re.finditer(r"Stream #.*?Video: (\w+)(.*)", r.stderr) if "attached pic" not in m.group(2)), None)
-    a = re.search(r"Stream #.*?Audio: (\w+)", r.stderr)
+    good = audio_streams(r.stderr)
+    a = re.search(rf"Stream #0:{good[0]}\b.*?Audio: (\w+)", r.stderr) if good else None
     pix = re.search(r"\b(yuvj?4\d\dp\w*|nv12|p010\w*|gbrp\w*|rgb\w*)\b", v.group(2)) if v else None
     return (v.group(1) if v else "", pix.group(1) if pix else "", a.group(1) if a else "")
+
+
+def map_args(path, audio=None):
+    """Which tracks a conversion takes: the video itself (not a cover picture) and the sound ffmpeg can read."""
+    return ["-map", "0:V:0?"] + [x for n in (probe_media(path)["audio"] if audio is None else audio) for x in ("-map", f"0:{n}")]
 
 
 def editor_args(path):
@@ -1609,7 +1621,7 @@ def editor_args(path):
     a_ok = not a or a == "aac"
     if v_ok and a_ok:
         return None
-    return ["-map", "0:V:0?", "-map", "0:a?", "-map", "0:s?", "-c:s", "copy",
+    return [*map_args(path), "-map", "0:s?", "-c:s", "copy",
             *(["-c:v", "copy"] if v_ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-profile:v", "high",
                                              "-pix_fmt", "yuv420p", "-g", "60"]),
             *(["-c:a", "copy"] if a_ok else ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]), "-movflags", "+faststart"]
@@ -2296,7 +2308,24 @@ def probe_media(path):
     for cm in re.finditer(r"Chapter #\S+ start ([\d.]+), end ([\d.]+)\s*\n(?:\s*Metadata:\s*\n\s*title\s*:\s*(.*)\n)?", t):
         chapters.append({"start": float(cm.group(1)), "end": float(cm.group(2)),
                          "title": (cm.group(3) or "").strip() or f"Chapter {len(chapters) + 1}"})
-    return {"duration": dur, "height": int(hm.group(2)) if hm else 0, "video": bool(hm), "chapters": chapters}
+    return {"duration": dur, "height": int(hm.group(2)) if hm else 0, "video": bool(hm), "chapters": chapters,
+            "audio": audio_streams(t)}
+
+
+def local_path(text):
+    """A file path as people paste it: «Copy as path» on Windows adds quotes, a Mac may give file://…"""
+    from urllib.parse import unquote
+    t = str(text or "").strip()
+    if len(t) > 1 and t[0] == t[-1] and t[0] in "\"'":
+        t = t[1:-1]
+    if t.startswith("file://"):
+        t = unquote(t[7:])
+        if re.match(r"^/[A-Za-z]:/", t):  # file:///C:/…
+            t = t[1:]
+    t = os.path.expanduser(t)
+    if t and not os.path.isabs(t):
+        raise ValueError("هذا اسم الملف فقط. اضغط «اختيار ملف…» أو الصق المسار الكامل.")
+    return t
 
 
 def _free_name(p):
@@ -2310,7 +2339,10 @@ def _free_name(p):
 
 def tool_plan(req):
     """What a tool job will do: (description, list of (ffmpeg args, output file), duration)."""
-    src = Path(str(req.get("input") or ""))
+    if not str(req.get("input") or "").strip():
+        raise ValueError("اختر ملفاً أولاً.")
+    src = Path(req["input"] if os.path.isfile(str(req["input"])) else local_path(req["input"]))
+    req["input"] = str(src)
     if not src.is_file():
         raise ValueError("الملف غير موجود — اختر ملفاً من جهازك أو من السجل.")
     if not FFMPEG:
@@ -2328,7 +2360,9 @@ def tool_plan(req):
         if info["video"] and v_kbps < 80:
             raise ValueError(f"الحجم صغير جداً لمدة هذا الفيديو — أقل حجم معقول تقريباً {int((80 + a_kbps) * info['duration'] / 8192 / 0.95) + 1} ميغابايت.")
         out = _free_name(d / f"{stem} ({int(mb) if mb == int(mb) else mb}MB).mp4")
-        args = (["-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.3)}k",
+        args = map_args(src, info["audio"][:1]) if info["video"] else []
+        args += (["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p",
+                  "-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.3)}k",
                  "-bufsize", f"{v_kbps * 2}k"] if info["video"] else ["-vn"]) + ["-c:a", "aac", "-b:a", f"{a_kbps}k"]
         if not info["video"]:
             out = out.with_suffix(".m4a")
@@ -2343,7 +2377,7 @@ def tool_plan(req):
         crf, abr = (pr["crf"], pr["abr"]) if pr else (23, "160k")
         label = pr["label"] if pr else f"{h}p"
         out = _free_name(d / f"{stem} ({label}).mp4")
-        args = ["-vf", f"scale=-2:'min({h},ih)'", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+        args = [*map_args(src, info["audio"][:1]), "-vf", f"scale=-2:'trunc(min({h},ih)/2)*2'", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
                 "-profile:v", "high", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", abr, "-movflags", "+faststart"]
         return ("تحويل " + label), [(args, out)], info["duration"]
     if op == "edit":
@@ -2353,15 +2387,17 @@ def tool_plan(req):
         if not args:
             if src.suffix.lower() in (".mp4", ".mov", ".m4v"):
                 raise ValueError("هذا الملف جاهز للمونتاج أصلاً (H.264 + AAC) ولا يحتاج تحويلاً.")
-            args = ["-map", "0:V:0", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart"]
+            args = [*map_args(src, info["audio"]), "-c", "copy", "-movflags", "+faststart"]
         elif src.suffix.lower() not in (".mp4", ".mov", ".m4v"):  # other containers hold subtitle types MP4 can't
             args = [x for i, x in enumerate(args) if not (x in ("0:s?", "-c:s") or args[i - 1] == "-c:s"
                                                           or (x == "-map" and args[i + 1] == "0:s?"))]
         return "تحويل للمونتاج", [(args, _free_name(d / f"{stem} (edit).mp4"))], info["duration"]
     if op == "audio":
+        if not info["audio"]:
+            raise ValueError("هذا الملف بلا صوت.")
         fmt = req.get("format") if req.get("format") in AUDIO_CODECS else "mp3"
         out = _free_name(d / f"{stem}.{fmt}")
-        return f"استخراج الصوت ({fmt.upper()})", [(["-vn", *AUDIO_CODECS[fmt]], out)], info["duration"]
+        return f"استخراج الصوت ({fmt.upper()})", [(["-map", f"0:{info['audio'][0]}", "-vn", *AUDIO_CODECS[fmt]], out)], info["duration"]
     if op == "chapters":
         ch = info["chapters"]
         if len(ch) < 2:
@@ -2370,7 +2406,7 @@ def tool_plan(req):
         steps = []
         # cut exactly at the chapter times: a plain copy could only cut at the video's key frames (seconds off);
         # audio-only files are copied as they are (audio frames are tiny, so the cut is exact anyway)
-        enc = (["-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        enc = ([*map_args(src, info["audio"]), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"] if info["video"]
                else ["-map", "0:a", "-c", "copy"])
         ext = ".mp4" if info["video"] else src.suffix
@@ -4751,9 +4787,10 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/tool":
                 return self._send(200, {"id": tool_job(req)})
             if p == "/api/probe":
-                if not Path(str(req.get("path") or "")).is_file():
+                path = local_path(req.get("path"))
+                if not path or not Path(path).is_file():
                     raise ValueError("الملف غير موجود.")
-                return self._send(200, {**probe_media(req["path"]), "name": Path(req["path"]).name})
+                return self._send(200, {**probe_media(path), "name": Path(path).name, "path": path})
             if p == "/api/pick_file":
                 path = pick_file(req.get("initial") or SETTINGS["outdir"])
                 return self._send(200, {"path": path} if path else {"cancelled": True})

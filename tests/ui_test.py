@@ -124,6 +124,46 @@ async def drive(app, home):
         await pg.wait_for_timeout(1500)
         await pg.uncheck("#jsleep")
 
+        # the conversion tools, started with the page's own button; and no button on the page may be dead
+        import shutil
+        film = home / "my film.mp4"
+        shutil.copy(home.parent / "site" / "clip.mp4", film)
+        await pg.click('[data-p="tools"]')
+        spot = lambda: pg.evaluate("() => document.querySelector('#p-tools button.primary').getBoundingClientRect().top")  # noqa: E731
+        y0 = await spot()
+        await pg.fill("#tin", str(film))
+        await pg.dispatch_event("#tin", "change")
+        await pg.wait_for_timeout(1500)
+        y1, info = await spot(), await pg.inner_text("#tinfo")
+        rt.check("page: «start» doesn't move when the file's details appear", y0 == y1 and info.strip(), f"{y0} {y1} {info}")
+        bad = []
+        for op in ("compress", "resize", "preset", "audio"):
+            await pg.fill("#tin", f'"{film}"' if op == "resize" else str(film))  # (pasted with quotes: Windows «Copy as path»)
+            await pg.select_option("#top", op)
+            old = {j["id"] for j in app.api("/api/jobs")["jobs"]}
+            await pg.click("#p-tools button.primary")
+            for _ in range(30):
+                await pg.wait_for_timeout(200)
+                new = [j for j in app.api("/api/jobs")["jobs"] if j["id"] not in old]
+                if new:
+                    break
+            j = app.wait(new[0]["id"]) if new else {}
+            if j.get("status") != "done":
+                bad.append(f"{op}: {await pg.inner_text('#tmsg')} · {j.get('status')} {j.get('stage')} {j.get('error')}")
+        rt.check("page: the «start» button of the conversion tools works", not bad, " | ".join(bad))
+        await pg.fill("#tin", "my film.mp4")
+        await pg.click("#p-tools button.primary")
+        await pg.wait_for_timeout(1500)
+        rt.check("page: a bare file name is explained", "المسار الكامل" in await pg.inner_text("#tmsg"), await pg.inner_text("#tmsg"))
+        dead = await pg.evaluate("() => [...document.querySelectorAll('button[id]')].filter(b => !b.onclick).map(b => b.id)")
+        rt.check("page: every button does something", not dead, str(dead))
+        await pg.click('[data-p="sites"]')
+        await pg.fill("#turl", SITE + "/files/clip.mp4")
+        await pg.click("#tgo")
+        await pg.wait_for_selector("#tres:not(.hidden):not(.loading)", timeout=60000)
+        rt.check("page: «test this link» still works", bool((await pg.inner_text("#tres")).strip()), "")
+
+        await pg.click('[data-p="dl"]')
         # the same parts in English
         app.api("/api/settings", {"lang": "en"})
         await pg.goto(app.base + "/")
