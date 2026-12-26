@@ -25,7 +25,6 @@
   host.style.cssText = "all:initial;position:fixed;inset:0 auto auto 0;z-index:2147483647;pointer-events:none";
   const root = host.attachShadow({ mode: "closed" });
   // the MO Downloader logo is the download button (no word on it); its name shows on hover
-  const LOGO = `<svg viewBox="0 0 512 512" aria-hidden="true"><path class="lg-dim" d="M108 146H196L256 226L316 146H404V372H332V249L256 352L180 249V372H108Z" fill="#fff"/><g class="lg-on"><path class="lg-l" d="M108 146H180V372H108Z" fill="#fff"/><path class="lg-l lg-l2" d="M332 146H404V372H332Z" fill="#fff"/><g class="lg-v"><path class="lg-a" d="M108 146H196L256 226V352Z" fill="#FFD067"/><path class="lg-b" d="M404 146H316L256 226V352Z" fill="#F2A71B"/></g></g></svg>`;
   root.innerHTML = `
   <style>
     *{box-sizing:border-box;font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
@@ -67,7 +66,7 @@
     }
   </style>
   <div class="btn" role="button" aria-label="تنزيل بواسطة MO Downloader" title="تنزيل بواسطة MO Downloader">
-    <span class="lg">${LOGO}</span>
+    <span class="lg"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="lg-dim" d="M108 146H196L256 226L316 146H404V372H332V249L256 352L180 249V372H108Z" fill="#fff"/><g class="lg-on"><path class="lg-l" d="M108 146H180V372H108Z" fill="#fff"/><path class="lg-l lg-l2" d="M332 146H404V372H332Z" fill="#fff"/><g class="lg-v"><path class="lg-a" d="M108 146H196L256 226V352Z" fill="#FFD067"/><path class="lg-b" d="M404 146H316L256 226V352Z" fill="#F2A71B"/></g></g></svg></span>
   </div>
   <div class="menu"><div class="hd">MO Downloader</div></div>
   <div class="toast"></div>`;
