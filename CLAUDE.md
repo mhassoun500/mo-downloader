@@ -7,7 +7,7 @@
 برنامج شخصي لتنزيل الفيديو والصوت، مبني على yt-dlp، بواجهة ويب عربية (RTL) داخل نافذة خاصة به
 (pywebview)، يعمل على ويندوز وماك (Apple Silicon وIntel) ولينكس، ومعه إضافة متصفح.
 
-- الإصدار الحالي: **2.9.4** (رقم الإصدار في ملف `VERSION` فقط — غيّره هناك).
+- الإصدار الحالي: **2.9.5** (رقم الإصدار في ملف `VERSION` فقط — غيّره هناك).
 - إضافة المتصفح: **نفس رقم إصدار الأداة دائماً** (طلب صاحبها)؛ يكتبه `src/make.py` في `browser-extension/manifest.json`، فلا تغيّره يدوياً.
 - المستودع **عام** (يلزم للتحديث التلقائي): `mhassoun500/mo-downloader` — الفرع `main`. لا تضع فيه أي بيانات خاصة.
 
@@ -51,8 +51,9 @@ MO Downloader - Windows.bat, start_linux.sh   مشغّلات نسخة بايثو
 build-kit/build.py         بناء PyInstaller + المثبّت (يُشغَّل في CI)
 .github/workflows/build.yml  البناء والفحوص لثلاثة أنظمة + الاختبارات
 tests/run_tests.py         أكثر من 70 اختباراً شاملاً ضد موقع تجريبي محلي (tests/testsite.py)
-tests/ext_test.py          23 اختباراً للإضافة داخل Chromium (Playwright)
-tests/ui_test.py           19 اختباراً لواجهة البرنامج داخل Chromium (السحب، الاختيار، التسمية، الإنجليزية)
+tests/ext_test.py          28 اختباراً للإضافة داخل Chromium (Playwright)
+tests/ui_test.py           23 اختباراً لواجهة البرنامج داخل Chromium (السحب، الاختيار، التسمية، الإنجليزية)
+tests/logo_test.py         حركة الشعار في محركات كروم وفايرفوكس وسفاري
 tests/test_errors.py       اختبارات تصنيف رسائل الخطأ
 tests/win_open_test.py     ويندوز فقط (في CI): فتح الملفات، استبدال نسخة بايثون، إصلاح الاختصارات
 tests/win_diagnose.py      + .github/workflows/diagnose.yml: يثبّت إصدار ويندوز منشوراً ويلتقط صور الشاشة والأيقونات
@@ -108,6 +109,7 @@ HOME=/tmp/mo-home MD_PORT=8765 MD_NO_WINDOW=1 MD_NO_BROWSER=1 python3 app/mo_dow
 - Google Drive: لا تلتفّ على حد التنزيل اليومي (طلب جزء من الملف يتجاوزه أحياناً، ونحن نطلب الملف كاملاً عمداً لنعرف).
 - المعرّف المكرر في page.html يعطّل الزر الثاني بصمت (حدث مع زر «ابدأ» في الأدوات من 2.7 إلى 2.9.2)؛ make.py يرفض ذلك الآن. اختبر كل ميزة بالضغط على زرها في ui_test لا عبر الـAPI وحده.
 - صاحب الأداة يريد رقم الإصدار ظاهراً في العنوان دائماً: WINDOW_TITLE في server.py و`__APP_VERSION__` في page.html (يملؤه make.py). عند الإصدار التالي حوّل قسم «القادم» في CHANGELOG.md إلى رقم الإصدار.
+- حركة الشعار (اختارها صاحب الأداة: 1 الانطواء عند الفتح + 3 الامتلاء بنسبة التنزيل + 6 علامة الصح عند الاكتمال): الصنف `lg` وlogoState في page.html وpopup.html/js وcontent.js — الرسم نفسه في الثلاثة، فغيّرها معاً.
 - أيقونة ويندوز: للشعار ملف مستقل بجانب البرنامج (LOGO_ICO في server.py وLogoIco في installer.iss). ويندوز يحفظ الأيقونة باسم الملف، فعند تغيير الشعار غيّر رقم الملف في المكانين (make.py يتأكد من تطابقهما). الفحص بصور الشريط: taskbar.yml.
 - سفاري لا يدعم native messaging، فيبقى على رابط `mo-downloader://` (رسالة «فتح البرنامج؟»).
 - بيانات المستخدم في `~/.media_downloader/` (settings.json، history.db، queue.json، subs، cookies، log.txt).

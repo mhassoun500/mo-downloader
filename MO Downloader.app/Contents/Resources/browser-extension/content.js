@@ -25,7 +25,7 @@
   host.style.cssText = "all:initial;position:fixed;inset:0 auto auto 0;z-index:2147483647;pointer-events:none";
   const root = host.attachShadow({ mode: "closed" });
   // the MO Downloader logo is the download button (no word on it); its name shows on hover
-  const LOGO = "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";
+  const LOGO = `<svg viewBox="0 0 512 512" aria-hidden="true"><path class="lg-dim" d="M108 146H196L256 226L316 146H404V372H332V249L256 352L180 249V372H108Z" fill="#fff"/><g class="lg-on"><path class="lg-l" d="M108 146H180V372H108Z" fill="#fff"/><path class="lg-l lg-l2" d="M332 146H404V372H332Z" fill="#fff"/><g class="lg-v"><path class="lg-a" d="M108 146H196L256 226V352Z" fill="#FFD067"/><path class="lg-b" d="M404 146H316L256 226V352Z" fill="#F2A71B"/></g></g></svg>`;
   root.innerHTML = `
   <style>
     *{box-sizing:border-box;font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
@@ -33,7 +33,23 @@
       width:40px;height:40px;padding:0;border-radius:11px;background:none;border:2px solid rgba(255,255,255,.85);
       box-shadow:0 4px 14px rgba(0,0,0,.45);transition:transform .12s,box-shadow .12s}
     .btn:hover{transform:scale(1.1);box-shadow:0 6px 18px rgba(0,0,0,.55)}
-    .btn img{width:100%;height:100%;border-radius:9px;display:block;pointer-events:none}
+    /* the logo moves only to tell something: the ribbon unfolds when it opens (.open), the letter fills with the
+       downloads' progress (.part, or .wait without a known size), the ribbon turns into a check mark at the end (.done) */
+    .lg{display:inline-block;flex:none;background:linear-gradient(#1F8A71,#0C4638);border-radius:22%}
+    .lg svg{display:block;width:100%;height:100%}
+    .lg-dim{opacity:0;transition:opacity .4s}
+    .lg-on{clip-path:inset(0 0 0 0);transition:clip-path .8s linear}
+    .lg.part .lg-dim,.lg.wait .lg-dim{opacity:.26}
+    .lg.wait .lg-on{animation:lg-wait 2.4s ease-in-out infinite}
+    .lg-l{transform-origin:0 372px;transition:opacity .35s,transform .35s}
+    .lg-v{transform-origin:283px 249px;transition:transform .5s cubic-bezier(.3,1.5,.5,1)}
+    .lg-a{clip-path:inset(0 0 0 0);transition:clip-path .4s}
+    .lg.done .lg-l{opacity:0;transform:scaleY(.6)}
+    .lg.done .lg-v{transform:translate(-27px,7px) scale(1.16)}
+    .lg.done .lg-a{clip-path:inset(38.8% 0 0 0)}
+    @keyframes lg-wait{0%{clip-path:inset(100% 0 0 0)}70%,100%{clip-path:inset(0 0 0 0)}}
+    @media (prefers-reduced-motion: reduce){.lg *{transition:none!important;animation:none!important}}
+    .btn .lg{width:100%;height:100%;border-radius:9px;pointer-events:none}
     .menu{position:fixed;display:none;pointer-events:auto;direction:rtl;background:#fffdf8;color:#1d1b16;
       border:1px solid #e3ddcf;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:6px;min-width:170px}
     .menu button{display:block;width:100%;text-align:right;background:none;border:0;border-radius:8px;
@@ -51,17 +67,31 @@
     }
   </style>
   <div class="btn" role="button" aria-label="تنزيل بواسطة MO Downloader" title="تنزيل بواسطة MO Downloader">
-    <img alt="MO Downloader">
+    <span class="lg">${LOGO}</span>
   </div>
   <div class="menu"><div class="hd">MO Downloader</div></div>
   <div class="toast"></div>`;
-  root.querySelector(".btn img").src = "data:image/png;base64," + LOGO;
   const btn = root.querySelector(".btn"), menu = root.querySelector(".menu"), toastEl = root.querySelector(".toast");
   for (const [id, label] of OPTIONS) {
     const b = document.createElement("button");
     b.textContent = label;
     b.addEventListener("click", (e) => { e.stopPropagation(); choose(id); });
     menu.append(b);
+  }
+
+  // The logo's letter fills with the progress: 0–100, -1 = running without a known size, null = nothing runs.
+  // finished = a download has just been completed: the ribbon shows a check mark for a moment.
+  function logoState(el, p, finished) {
+    const known = p != null && p >= 0;
+    el.classList.toggle("part", known);
+    el.classList.toggle("wait", p === -1);
+    el.querySelector(".lg-on").style.clipPath = known ? `inset(${(100 - Math.min(100, p)).toFixed(1)}% 0 0 0)` : "";
+    if (p != null) el.classList.remove("done");
+    else if (finished) {
+      el.classList.add("done");
+      clearTimeout(el.lgTimer);
+      el.lgTimer = setTimeout(() => el.classList.remove("done"), 2600);
+    }
   }
 
   let attached = false;
@@ -131,22 +161,59 @@
   function show(v, kind) {
     clearTimeout(hideTimer);
     if (!attached) attach();
-    if (current !== v) { menuOpen = false; menu.style.display = "none"; }
+    if (current !== v) { menuOpen = false; menu.style.display = "none"; keepUntil = 0; btn.querySelector(".lg").classList.remove("done"); }
     current = v;
     currentKind = kind;
     btn.title = kind === "image" ? "تنزيل الصورة بواسطة MO Downloader" : "تنزيل بواسطة MO Downloader";
     btn.setAttribute("aria-label", btn.title);
     btn.style.display = "flex";
     place();
+    paintLogo();
   }
 
+  // After a click on the button, its logo fills with that download's progress (only on the video it was for).
+  const sent = new WeakMap(); // video or image -> the progress of its download
+  function paintLogo(finished) {
+    logoState(btn.querySelector(".lg"), (current && sent.get(current)) ?? null, finished);
+  }
+  async function follow(el, kind, id) {
+    if (!el || !id) return;
+    const peek = (ms) => { // show the button for a moment, unless another video or its menu is in use
+      if (!el.isConnected || menuOpen || (current && current !== el)) return false;
+      show(el, kind);
+      keepUntil = Date.now() + ms;
+      scheduleHide();
+      return true;
+    };
+    sent.set(el, -1);
+    peek(5000);
+    let status = "", misses = 0;
+    while (misses < 4 && el.isConnected) {
+      const r = await send({ type: "jobs", id });
+      const j = (r.jobs || [])[0];
+      if (!j) misses++;
+      else {
+        misses = 0;
+        status = j.status;
+        if (["done", "error", "cancelled"].includes(status)) break;
+        if (["starting", "downloading", "processing"].includes(status)) sent.set(el, j.percent ?? -1);
+        else sent.delete(el); // waiting in the queue, or paused
+        if (current === el) paintLogo();
+      }
+      await new Promise((ok) => setTimeout(ok, current === el ? 1000 : 3000));
+    }
+    sent.delete(el);
+    if (status === "done" ? peek(3200) : current === el) paintLogo(status === "done");
+  }
+
+  let keepUntil = 0; // moving the mouse away does not hide the button before this time
   function scheduleHide() {
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       if (menuOpen) return;
       btn.style.display = "none";
       current = null;
-    }, 900);
+    }, Math.max(900, keepUntil - Date.now()));
   }
 
   let last = 0;
@@ -223,10 +290,11 @@
     const name = decodeURIComponent((url.split(/[?#]/)[0].split("/").pop() || "")).slice(0, 120);
     const res = await send({ type: "downloadFile", url, page: location.href, filename: /\.\w{2,5}$/.test(name) ? name : "" });
     if (res.error) toast(explain(res.error), "err", 6000);
-    else toast("✓ أُضيفت الصورة إلى التنزيلات", "ok");
+    else { toast("✓ أُضيفت الصورة إلى التنزيلات", "ok"); follow(img, "image", res.id); }
   }
 
   async function choose(id) {
+    const el = current;
     closeMenu();
     // Big sites (YouTube…) stream through blob: URLs -> send the page. On simple pages with several
     // videos, send the clicked video's own file so only that one is downloaded.
@@ -238,6 +306,7 @@
     const res = id === "choose" ? await send({ type: "openUI", url }) : await send({ type: "download", url, title, preset: id });
     if (res.error) toast(explain(res.error), "err", 6000);
     else toast(id === "choose" ? "فُتحت صفحة اختيار الجودة ✓" : "✓ أُضيف إلى قائمة التنزيل في MO Downloader", "ok");
+    if (!res.error && id !== "choose") follow(el, "video", res.id);
   }
 
   // ---- report media this page points to: <video>/<source> files, og:video and JSON-LD links, embedded players

@@ -39,6 +39,12 @@ async def drive(app, home):
         pg.on("pageerror", lambda e: errors.append(str(e)))
         await pg.goto(app.base + "/")
 
+        moving = await pg.evaluate("() => document.getElementById('logo').getAnimations({subtree: true}).length")
+        rt.check("logo: the ribbon unfolds when the page opens", moving >= 4, str(moving))
+        # from here on, remember every state that the logo goes through
+        await pg.evaluate("""() => { const el = document.getElementById('logo'), on = el.querySelector('.lg-on');
+          window.logoSeen = []; const note = () => logoSeen.push([el.className, on.style.clipPath]);
+          new MutationObserver(note).observe(el, {attributes: true, subtree: true, attributeFilter: ['class', 'style']}); }""")
         want = (rt.REPO / "VERSION").read_text(encoding="utf-8").strip()
         rt.check("page: the version is in the title and beside the name", await pg.title() == f"MO Downloader {want}"
                  and await pg.inner_text("#ver") == want, await pg.title())
@@ -103,10 +109,20 @@ async def drive(app, home):
         for i in ids:
             app.wait(i)
 
+        await pg.wait_for_timeout(4500)
+        seen = await pg.evaluate("() => logoSeen")
+        fill = [100 - float(c.split("(")[1].split("%")[0]) for k, c in seen if "part" in k and "%" in c]
+        up = sorted({round(x) for x in fill if 2 < x < 98})
+        rt.check("logo: the letter fills with the real progress", len(up) >= 4, str(up)[:200])
+        rt.check("logo: a check mark at the end, then whole and still", any("done" in k for k, _ in seen)
+                 and await pg.get_attribute("#logo", "class") in ("lg", "lg open"), await pg.get_attribute("#logo", "class"))
+        await pg.evaluate("() => { logoSeen.length = 0; }")
         # a failed one: replace its link
         bad = add("/files/missing.mp4")
         app.wait(bad)
         await pg.wait_for_timeout(1500)
+        seen = await pg.evaluate("() => logoSeen")
+        rt.check("logo: no check mark for a failed download", not any("done" in k for k, _ in seen), str(seen)[:200])
         await pg.get_by_text("استبدال الرابط…").first.click()
         await pg.fill("#askI", SITE + "/files/clip7.mp4")
         await pg.click("#askYes")

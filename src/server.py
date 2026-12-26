@@ -4667,10 +4667,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_ext(200, {"app": APP_NAME, "version": APP_VERSION,
                                             "url": f"http://127.0.0.1:{self.server.server_address[1]}/"})
             if u.path == "/api/ext/jobs":
+                one = (parse_qs(u.query).get("id") or [""])[0]  # the button on a video follows its own download
+                progress = overall_progress()
                 with JOBS_LOCK:
-                    jobs = sorted(JOBS.values(), key=lambda j: j["created"], reverse=True)[:6]
+                    jobs = ([JOBS[one]] if one in JOBS else []) if one else \
+                        sorted(JOBS.values(), key=lambda j: j["created"], reverse=True)[:6]
                     keep = ("id", "title", "status", "stage", "percent", "label", "source", "error", "speed")
-                    return self._send_ext(200, {"jobs": [{k: j.get(k) for k in keep} for j in jobs]})
+                    return self._send_ext(200, {"jobs": [{k: j.get(k) for k in keep} for j in jobs],
+                                                "progress": progress})
             if method == "POST" and u.path == "/api/ext/download":
                 return self._send_ext(200, ext_download(self._body()))
             if method == "POST" and u.path == "/api/ext/formats":
@@ -4715,13 +4719,14 @@ class Handler(BaseHTTPRequestHandler):
         elif not self._authorized():
             return self._send(403, {"error": "forbidden"})
         if u.path == "/api/jobs":
+            progress = overall_progress()
             with JOBS_LOCK:
                 # as they happen: running, then waiting in their turn, then what is finished (newest first)
                 run = sorted((j for j in JOBS.values() if j["status"] in RUNNING), key=lambda j: j.get("started") or 0)
                 fin = sorted((j for j in JOBS.values() if j["status"] in FINISHED),
                              key=lambda j: j.get("finished") or j["created"], reverse=True)
                 jobs = (run + waiting_jobs() + fin)
-                return self._send(200, {"jobs": [public_job(j) for j in jobs[:500]], "total": len(jobs),
+                return self._send(200, {"jobs": [public_job(j) for j in jobs[:500]], "total": len(jobs), "progress": progress,
                                         "when_done": POWER["when_done"],
                                         "sleep_in": max(0, int(POWER["sleep_at"] - time.time())) if POWER["sleep_at"] else None})
         if u.path == "/api/status":

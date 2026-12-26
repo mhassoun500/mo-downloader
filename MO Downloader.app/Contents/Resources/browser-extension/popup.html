@@ -8,7 +8,29 @@
   *{box-sizing:border-box}
   body{margin:0;width:350px;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif}
   header{display:flex;align-items:center;gap:8px;padding:12px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-  header img{width:28px;height:28px;border-radius:7px}
+  header .lg{width:28px;height:28px}
+  /* the logo moves only to tell something: the ribbon unfolds when it opens (.open), the letter fills with the
+     downloads' progress (.part, or .wait without a known size), the ribbon turns into a check mark at the end (.done) */
+  .lg{display:inline-block;flex:none;background:linear-gradient(#1F8A71,#0C4638);border-radius:22%}
+  .lg svg{display:block;width:100%;height:100%}
+  .lg-dim{opacity:0;transition:opacity .4s}
+  .lg-on{clip-path:inset(0 0 0 0);transition:clip-path .8s linear}
+  .lg.part .lg-dim,.lg.wait .lg-dim{opacity:.26}
+  .lg.wait .lg-on{animation:lg-wait 2.4s ease-in-out infinite}
+  .lg-l{transform-origin:0 372px;transition:opacity .35s,transform .35s}
+  .lg-v{transform-origin:283px 249px;transition:transform .5s cubic-bezier(.3,1.5,.5,1)}
+  .lg-a{clip-path:inset(0 0 0 0);transition:clip-path .4s}
+  .lg.done .lg-l{opacity:0;transform:scaleY(.6)}
+  .lg.done .lg-v{transform:translate(-27px,7px) scale(1.16)}
+  .lg.done .lg-a{clip-path:inset(38.8% 0 0 0)}
+  @keyframes lg-wait{0%{clip-path:inset(100% 0 0 0)}70%,100%{clip-path:inset(0 0 0 0)}}
+  .lg.open .lg-l{animation:lg-leg .45s cubic-bezier(.2,.8,.2,1) .1s both}
+  .lg.open .lg-l2{animation-delay:.25s}
+  .lg.open .lg-a{transform-origin:108px 0;animation:lg-fold .4s cubic-bezier(.4,0,.2,1) .6s both}
+  .lg.open .lg-b{transform-origin:256px 0;animation:lg-fold .5s cubic-bezier(.3,1.3,.5,1) 1s both}
+  @keyframes lg-leg{from{transform:scaleY(0)}}
+  @keyframes lg-fold{from{transform:scaleX(0)}}
+  @media (prefers-reduced-motion: reduce){.lg *{transition:none!important;animation:none!important}}
   header b{font-size:16px;direction:ltr} header b span{color:var(--accent)}
   .dot{margin-inline-start:auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
   .dot i{width:8px;height:8px;border-radius:50%;background:var(--muted);display:inline-block}
@@ -53,7 +75,7 @@
 </head>
 <body>
 <header>
-  <img src="icons/icon48.png" alt="">
+  <span class="lg open" id="logo"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="lg-dim" d="M108 146H196L256 226L316 146H404V372H332V249L256 352L180 249V372H108Z" fill="#fff"/><g class="lg-on"><path class="lg-l" d="M108 146H180V372H108Z" fill="#fff"/><path class="lg-l lg-l2" d="M332 146H404V372H332Z" fill="#fff"/><g class="lg-v"><path class="lg-a" d="M108 146H196L256 226V352Z" fill="#FFD067"/><path class="lg-b" d="M404 146H316L256 226V352Z" fill="#F2A71B"/></g></g></svg></span>
   <b>MO <span>Downloader</span> <small id="ver" style="font-weight:500;opacity:.65;font-size:11px"></small></b>
   <span class="dot" id="dot"><i></i><span id="dotText">…</span></span>
 </header>

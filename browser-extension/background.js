@@ -351,7 +351,7 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                  canSniff: has(ext, "webRequest", "onHeadersReceived") };
       }
       case "jobs":
-        return await call("api/ext/jobs");
+        return await call("api/ext/jobs" + (msg.id ? "?id=" + encodeURIComponent(msg.id) : ""));
       case "download": // the page itself (YouTube, any supported site)
         return await send({ url: msg.url, title: msg.title, preset: msg.preset, kind: "page", page: msg.page || msg.url, referer: msg.page || "" }, msg.tabId != null ? msg.tabId : tabId);
       case "downloadFile": // an image or a direct file link

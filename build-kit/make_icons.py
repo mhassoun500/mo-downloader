@@ -2,11 +2,11 @@
 
     python build-kit/make_icons.py        (needs rsvg-convert and pillow)
 
-When the logo changes, also change LOGO_ICO in src/server.py and installer.iss: Windows keeps an icon it has
-already shown under the file's name, so a new logo needs a new file name to appear everywhere."""
-import base64
+When the logo changes, also change:
+- the drawing that moves (class "lg") in src/page.html, browser-extension/popup.html and content.js
+- LOGO_ICO in src/server.py and installer.iss: Windows keeps an icon it has already shown under the file's name,
+  so a new logo needs a new file name to appear everywhere."""
 import io
-import re
 import subprocess
 from pathlib import Path
 
@@ -32,14 +32,6 @@ def main():
         mac[0].save(f, append_images=mac[1:])
     for s in (16, 32, 48, 128):
         draw(s).save(ROOT / "browser-extension" / "icons" / f"icon{s}.png", optimize=True)
-    # the download button that the extension puts on videos
-    buf = io.BytesIO()
-    draw(80).save(buf, "PNG", optimize=True)
-    js = ROOT / "browser-extension" / "content.js"
-    t, n = re.subn(r'const LOGO = "[^"]*"', f'const LOGO = "{base64.b64encode(buf.getvalue()).decode()}"',
-                   js.read_text(encoding="utf-8"))
-    assert n == 1
-    js.write_text(t, encoding="utf-8")
 
 
 if __name__ == "__main__":

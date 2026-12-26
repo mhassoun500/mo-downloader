@@ -28,6 +28,27 @@ const fmtSize = (b) => {
 };
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
+// The logo's letter fills with the progress: 0–100, -1 = running without a known size, null = nothing runs.
+// finished = a download has just been completed: the ribbon shows a check mark for a moment.
+function logoState(el, p, finished) {
+  const known = p != null && p >= 0;
+  el.classList.toggle("part", known);
+  el.classList.toggle("wait", p === -1);
+  el.querySelector(".lg-on").style.clipPath = known ? `inset(${(100 - Math.min(100, p)).toFixed(1)}% 0 0 0)` : "";
+  if (p != null) el.classList.remove("done");
+  else if (finished) {
+    el.classList.add("done");
+    clearTimeout(el.lgTimer);
+    el.lgTimer = setTimeout(() => el.classList.remove("done"), 2600);
+  }
+}
+let logoDone = null; // the finished downloads that the logo already knows
+function logoJobs(r) {
+  const done = new Set(r.jobs.filter((j) => j.status === "done").map((j) => j.id));
+  logoState($("logo"), r.progress ?? null, logoDone && [...done].some((id) => !logoDone.has(id)));
+  logoDone = done;
+}
+
 async function refreshStatus() {
   const s = await send({ type: "status" });
   running = !!s.running;
@@ -44,11 +65,13 @@ async function refreshStatus() {
   $("dotText").textContent = running ? "يعمل" : "غير مشغّل";
   $("launch").style.display = running ? "none" : "inline";
   if (running) refreshJobs();
+  else logoState($("logo"), null);
 }
 
 async function refreshJobs() {
   const r = await send({ type: "jobs" });
   if (!r.jobs) return;
+  logoJobs(r);
   const box = $("jobs");
   box.textContent = "";
   $("jobsBox").style.display = r.jobs.length ? "block" : "none";

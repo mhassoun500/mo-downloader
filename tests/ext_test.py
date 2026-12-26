@@ -12,6 +12,7 @@ the app, and caught streams (their headers, qualities, embedded players, and the
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +45,12 @@ def page_files(site):
 <div style="height:3000px"></div>
 <img id="later" src="/files/pic.png" width="400" height="300" style="position:absolute;top:2200px;left:20px">
 </body></html>""", encoding="utf-8")
+    long = f"long{int(time.time())}"  # a new name each time: a file left by an earlier run would count as downloaded
+    shutil.copy(site / "big.mp4", site / f"{long}.mp4")
+    (pages / "two.html").write_text("""<html><head><meta charset="utf-8"><title>Two</title></head><body style="margin:0">
+<video src="/slow/NAME.mp4" preload="none" width="640" height="360" style="position:absolute;top:20px;left:20px"></video>
+<video src="/files/clip.mp4" preload="none" width="640" height="360" style="position:absolute;top:400px;left:20px"></video>
+</body></html>""".replace("NAME", long), encoding="utf-8")
     (pages / "links.html").write_text("""<html><head><meta charset="utf-8"><title>Links</title></head><body>
 <a id="mp4" href="/files/clip3.mp4" download>video</a> <a id="txt" href="/files/note.txt" download>text</a></body></html>""",
                                       encoding="utf-8")
@@ -153,6 +160,58 @@ async def main_async(app, home):
         await hp.screenshot(path=str(shot))
         rt.check("download button appears over a video", on_video, "")
         rt.check("…and over an image scrolled into view later", await hp.evaluate(attached), str(shot))
+
+        # --- the logo on that button fills with the download's progress, then shows a check mark
+        tp = await ctx.new_page()
+        await tp.set_viewport_size({"width": 1000, "height": 800})
+        await tp.goto(SITE + "/pages/two.html")
+        await tp.wait_for_timeout(800)
+        cdp = await ctx.new_cdp_session(tp)
+
+        async def button():
+            """(shown?, the logo's classes, how full the letter is) — the button lives in a closed shadow root"""
+            out = {}
+
+            def walk(n, inside=False):
+                at = dict(zip(n.get("attributes", [])[::2], n.get("attributes", [])[1::2]))
+                cl = at.get("class", "").split()
+                if "btn" in cl:
+                    out["shown"] = "display: flex" in at.get("style", "")
+                if "lg" in cl:
+                    out["cls"] = cl
+                if "lg-on" in cl:
+                    m = re.search(r"inset\(([\d.]+)%", at.get("style", ""))
+                    out["fill"] = 100 - float(m.group(1)) if m else None
+                for c in n.get("children", []) + n.get("shadowRoots", []):
+                    walk(c)
+            walk((await cdp.send("DOM.getDocument", {"depth": -1, "pierce": True}))["root"])
+            return out
+        await tp.mouse.move(300, 200)
+        await tp.wait_for_timeout(400)
+        still = await button()
+        await tp.mouse.click(52, 52)
+        await tp.wait_for_timeout(300)
+        await tp.mouse.click(110, 125)  # «best quality», the first line of the menu
+        fills, checked, popup_fill = [], False, []
+        for _ in range(160):
+            await tp.wait_for_timeout(250)
+            b = await button()
+            if b.get("fill") is not None and "part" in b["cls"]:
+                fills.append(round(b["fill"]))
+            pf = await pop.evaluate("() => { const e = document.getElementById('logo'); return e.classList.contains('part') ? "
+                                    "e.querySelector('.lg-on').style.clipPath : ''; }")
+            popup_fill.append(pf)
+            if "done" in b["cls"] and b["shown"]:
+                checked = True
+                break
+        rt.check("the button's logo is whole before a click", still.get("shown") and still["cls"] == ["lg"], str(still))
+        rt.check("…fills with its download's progress", len(set(fills)) >= 4 and fills == sorted(fills), str(fills)[:200])
+        rt.check("…and shows a check mark at the end", checked, str(b))
+        rt.check("the logo in the extension's window fills too", len({x for x in popup_fill if x}) >= 3, str(set(popup_fill))[:200])
+        await tp.wait_for_timeout(4500)
+        b = await button()
+        rt.check("…then the button hides as usual", b["cls"] == ["lg"], str(b))
+        await tp.close()
 
         # --- the interface in English: no Arabic left on any tab (video titles and paths excepted)
         app.api("/api/settings", {"lang": "en"})
