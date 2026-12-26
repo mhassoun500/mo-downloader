@@ -4,7 +4,7 @@
 
     python tests/win_open_test.py "<path to MO Downloader.exe>"
 """
-import json, os, re, subprocess, sys, time, urllib.request
+import json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Arabic file names in the CI log
@@ -51,6 +51,19 @@ lnk = desk / "MO Downloader.lnk"
 dummy = Path(os.environ["RUNNER_TEMP"]) / "old launcher.bat"
 dummy.write_text("@echo off\r\n")
 ps(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');$s.TargetPath='{dummy}';$s.Save()")
+# the logo's own file, as the installer puts it next to the app; a button pinned to the taskbar with the old icon
+ico = EXE.with_name("mo-logo-2.ico")
+shutil.copy(REPO / "app" / "mo_downloader.ico", ico)
+pins = Path(os.environ["APPDATA"]) / "Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"
+pins.mkdir(parents=True, exist_ok=True)
+pin, other = pins / "MO Downloader.lnk", pins / "MO Downloader notes.lnk"
+for f, t in ((pin, EXE), (other, dummy)):
+    ps(f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{f}');$s.TargetPath='{t}';$s.IconLocation='{EXE},0';$s.Save()")
+
+
+def icon_of(f):
+    return ps(f"(New-Object -ComObject WScript.Shell).CreateShortcut('{f}').IconLocation").lower()
+
 
 app = subprocess.Popen([str(EXE)], env=env)
 now = wait(lambda: (lambda p: p if p and p.get("frozen") else None)(ping()), 120)
@@ -60,6 +73,11 @@ target = wait(lambda: (lambda t: t if t.lower() == str(EXE).lower() else None)(
     ps(f"(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}').TargetPath")), 60)
 check("desktop shortcut points back at the installed app", bool(target),
       ps(f"(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}').TargetPath"))
+check("the desktop shortcut shows the logo's own file", icon_of(lnk) == f"{ico},0".lower(), icon_of(lnk))
+check("so does the button pinned to the taskbar", bool(wait(lambda: icon_of(pin) == f"{ico},0".lower(), 30)), icon_of(pin))
+check("another shortcut with a similar name is left alone", icon_of(other) == f"{EXE},0".lower(), icon_of(other))
+pin.unlink()
+other.unlink()
 
 base = "http://127.0.0.1:8765"
 tok = re.search(r'const TOKEN = "([^"]+)"', O.open(base + "/").read().decode()).group(1)

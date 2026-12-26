@@ -17,6 +17,9 @@ code = (src / "server.py").read_text(encoding="utf-8")
 code, n = re.subn(r'^APP_VERSION = "[^"]*"', f'APP_VERSION = "{version}"', code, count=1, flags=re.M)
 assert n == 1, "APP_VERSION line not found"
 code = code.replace("__LOGO_B64__", base64.b64encode((src / "logo128.png").read_bytes()).decode(), 1)
+iss = (root / "build-kit" / "installer.iss").read_text(encoding="utf-8")
+logo_ico = re.search(r'^LOGO_ICO = "([^"]+)"', code, flags=re.M).group(1)
+assert f'#define LogoIco "{logo_ico}"' in iss, "the logo's file name differs between server.py and installer.iss"
 import json
 i18n = json.loads((src / "i18n_en.json").read_text(encoding="utf-8")) if (src / "i18n_en.json").exists() else {}
 i18n_txt = json.dumps(i18n, ensure_ascii=False, separators=(",", ":"))

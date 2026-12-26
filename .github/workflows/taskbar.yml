@@ -5,6 +5,9 @@ on:
       tag:
         description: Release to install first
         default: v2.9.3
+      run:
+        description: Build run whose installer then updates it (empty = the same release again)
+        default: ""
 jobs:
   taskbar:
     strategy:
@@ -33,6 +36,10 @@ jobs:
           python tests/win_taskbar_test.py shots 1-fresh; "exit $LASTEXITCODE"; exit 0
       - name: Installed again over the running app (what the automatic update does)
         run: |
+          if ("${{ inputs.run }}") {
+            gh run download "${{ inputs.run }}" -n MO-Downloader-windows-latest -D new
+            $env:SETUP = (Get-ChildItem new -Recurse -Filter *-Setup.exe)[0].FullName; $env:SETUP
+          }
           # not -Wait: that also waits for the app which the installer starts again
           $p = Start-Process $env:SETUP -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/RELAUNCH=1" -PassThru
           if (-not $p.WaitForExit(180000)) { "the installer did not finish" }

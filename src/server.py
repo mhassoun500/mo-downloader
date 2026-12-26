@@ -3669,26 +3669,31 @@ def subs_loop():
 
 
 # ---------------------------------------------------------------- start with the computer
+# Windows remembers the picture of an icon by the file's name, and keeps a generic one if the program's file was being
+# replaced (an update) at the moment it looked. So the logo has a file of its own next to the app, which updates never
+# touch, with a new name whenever the logo changes (the same name is in build-kit/installer.iss).
+LOGO_ICO = "mo-logo-2.ico"
+
+
 def app_icon_file():
-    """An .ico of the logo for the Python version (next to the script, or written from the built-in logo)."""
-    f = Path(__file__).with_name("mo_downloader.ico")
-    if f.exists():
-        return str(f)
-    out = APP_DATA / "mo_downloader.ico"
+    """The logo's .ico: installed next to the app, or (Python version) written from the built-in logo."""
+    if FROZEN:
+        f = Path(sys.executable).with_name(LOGO_ICO)
+        return str(f) if f.exists() else None
+    out = APP_DATA / LOGO_ICO
     if not out.exists():
         try:
             import io
             from PIL import Image
             Image.open(io.BytesIO(LOGO_PNG)).convert("RGBA").save(out, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128)])
         except Exception:  # noqa: BLE001
-            return None
+            f = Path(__file__).with_name("mo_downloader.ico")
+            return str(f) if f.exists() else None
     return str(out)
 
 
 def app_icon_path():
-    if FROZEN:
-        return sys.executable
-    return str(Path(__file__).with_name("mo_downloader.ico"))
+    return app_icon_file() or (sys.executable if FROZEN else str(Path(__file__).with_name("mo_downloader.ico")))
 
 
 def mac_bundle():
@@ -4374,8 +4379,7 @@ def run_window(url, hidden):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MO.Downloader")
         except Exception:  # noqa: BLE001
             pass
-        if not FROZEN:
-            icon = app_icon_file()
+        icon = app_icon_file()
     webview.start(start_tray, gui=gui, private_mode=False, storage_path=str(APP_DATA / "webview"),
                   **({"icon": icon} if icon else {}))
     if UI.get("tray") is not None and SYSTEM == "Windows":
@@ -5071,31 +5075,38 @@ def replace_other_copy(port):
 
 def repair_windows_links():
     """Shortcuts named "MO Downloader" (desktop, Start menu, start-with-Windows) and the mo-downloader:// link
-    that the Python version's launcher pointed at itself go back to the installed app."""
+    that the Python version's launcher pointed at itself go back to the installed app. They, and the button pinned to
+    the taskbar, also get the logo's own file as their icon (see LOGO_ICO)."""
     try:
         import winreg
-        exe = sys.executable
+        exe, ico = sys.executable, app_icon_path()
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\mo-downloader\shell\open\command") as k:
             if exe.lower() not in str(winreg.QueryValueEx(k, "")[0] if _reg_has(k) else "").lower():
                 winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}" "%1"')
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\mo-downloader\DefaultIcon") as k:
-            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}",0')
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{ico}",0')
 
         def q(x):
             return "'" + str(x).replace("'", "''") + "'"
         ps = ("$ws=New-Object -ComObject WScript.Shell;$n=0;"
               "foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'),"
-              "[Environment]::GetFolderPath('Startup'))){"
-              "$f=Join-Path $d 'MO Downloader.lnk'; if(Test-Path -LiteralPath $f){ $s=$ws.CreateShortcut($f);"
+              "[Environment]::GetFolderPath('Startup'),"
+              "(Join-Path $env:APPDATA 'Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar'))){"
+              "foreach($l in @(Get-ChildItem -LiteralPath $d -Filter 'MO Downloader*.lnk' -ErrorAction SilentlyContinue)){"
+              "if($l.Name -notmatch '^MO Downloader( [\\d.]+)?\\.lnk$'){ continue }"
+              "$s=$ws.CreateShortcut($l.FullName);"
               f"if($s.TargetPath -ne {q(exe)}){{ $bg=($d -eq [Environment]::GetFolderPath('Startup'));"
               f"$s.TargetPath={q(exe)};$s.Arguments=$(if($bg){{'--background'}}else{{''}});"
-              f"$s.WorkingDirectory={q(Path(exe).parent)};$s.IconLocation={q(exe + ',0')};$s.Save();$n++ }} }} }};$n")
+              f"$s.WorkingDirectory={q(Path(exe).parent)};$s.IconLocation={q(ico + ',0')};$s.Save();$n++ }}"
+              f"elseif($s.IconLocation -ne {q(ico + ',0')}){{ $s.IconLocation={q(ico + ',0')};$s.Save();$n++ }} }} }};$n")
         enc = base64.b64encode(ps.encode("utf-16-le")).decode()
         r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc],
                            capture_output=True, text=True, creationflags=0x08000000, timeout=60)
         n = (r.stdout or "").strip()
         if n and n != "0":
-            log(f"[start] {n} shortcut(s) pointed back at the installed app")
+            log(f"[start] {n} shortcut(s) corrected (target or icon)")
+            import ctypes  # Explorer: read the icons again
+            ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x1000, None, None)
     except Exception as e:  # noqa: BLE001
         log(f"[start] shortcuts not checked: {e}")
 

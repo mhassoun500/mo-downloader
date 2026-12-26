@@ -51,4 +51,11 @@ bar.save(out / f"{name}-taskbar.png")
 px = bar.crop((0, 0, int(bar.width * 0.75), bar.height)).convert("RGB")
 green = sum(1 for R, G, B in px.getdata() if G > R + 45 and G > B + 8 and 60 < G < 150)
 print(f"{name}: taskbar {bar.size}, logo-green pixels among the buttons: {green}")
+link = subprocess.run(["powershell", "-NoProfile", "-Command",
+                       "$d=[Environment]::GetFolderPath('Programs');"
+                       "$i=(New-Object -ComObject Shell.Application).NameSpace($d).ParseName('MO Downloader.lnk');"
+                       "$s=(New-Object -ComObject WScript.Shell).CreateShortcut(\"$d\\MO Downloader.lnk\");"
+                       "\"id=$($i.ExtendedProperty('System.AppUserModel.ID')) icon=$($s.IconLocation)\""],
+                      capture_output=True, text=True).stdout.strip()
+print(f"{name}: Start menu shortcut {link}")
 sys.exit(0 if green >= 60 else 1)
