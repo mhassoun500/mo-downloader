@@ -76,6 +76,10 @@ async def main_async(app, home):
         await pop.goto(f"chrome-extension://{eid}/popup.html")
         await pop.wait_for_timeout(600)
 
+        want = (rt.REPO / "VERSION").read_text(encoding="utf-8").strip()
+        mine = await pop.evaluate("() => [chrome.runtime.getManifest().version, document.getElementById('ver').textContent]")
+        rt.check("the extension has the app's version number, and shows it", mine == [want, want], f"{mine} · {want}")
+
         # every file the extension's own code asks for is there (Safari shows a missing one as an error)
         asked = set(rt.re.findall(r'getURL\("([^"]+)"\)', (Path(EXT) / "background.js").read_text(encoding="utf-8")))
         rt.check("no file of the extension is missing", asked and all((Path(EXT) / f).exists() for f in asked), str(asked))

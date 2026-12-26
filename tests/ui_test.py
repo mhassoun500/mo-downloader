@@ -39,6 +39,10 @@ async def drive(app, home):
         pg.on("pageerror", lambda e: errors.append(str(e)))
         await pg.goto(app.base + "/")
 
+        want = (rt.REPO / "VERSION").read_text(encoding="utf-8").strip()
+        rt.check("page: the version is in the title and beside the name", await pg.title() == f"MO Downloader {want}"
+                 and await pg.inner_text("#ver") == want, await pg.title())
+
         # a list: untick two of four
         await pg.fill("#url", SITE + "/list/four.html")
         await pg.check("#playlist")

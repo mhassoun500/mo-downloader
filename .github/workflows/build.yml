@@ -383,5 +383,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          name: MO Downloader ${{ github.ref_name }}
           body_path: ${{ runner.temp }}/notes.md
           files: dist/*.zip

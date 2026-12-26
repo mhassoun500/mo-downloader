@@ -8,7 +8,7 @@
 (pywebview)، يعمل على ويندوز وماك (Apple Silicon وIntel) ولينكس، ومعه إضافة متصفح.
 
 - الإصدار الحالي: **2.9.3** (رقم الإصدار في ملف `VERSION` فقط — غيّره هناك).
-- إضافة المتصفح: **1.6.1** (`browser-extension/manifest.json`).
+- إضافة المتصفح: **نفس رقم إصدار الأداة دائماً** (طلب صاحبها)؛ يكتبه `src/make.py` في `browser-extension/manifest.json`، فلا تغيّره يدوياً.
 - المستودع **عام** (يلزم للتحديث التلقائي): `mhassoun500/mo-downloader` — الفرع `main`. لا تضع فيه أي بيانات خاصة.
 
 ## الحالة
@@ -50,8 +50,8 @@ MO Downloader - Windows.bat, start_linux.sh   مشغّلات نسخة بايثو
 build-kit/build.py         بناء PyInstaller + المثبّت (يُشغَّل في CI)
 .github/workflows/build.yml  البناء والفحوص لثلاثة أنظمة + الاختبارات
 tests/run_tests.py         أكثر من 70 اختباراً شاملاً ضد موقع تجريبي محلي (tests/testsite.py)
-tests/ext_test.py          22 اختباراً للإضافة داخل Chromium (Playwright)
-tests/ui_test.py           18 اختباراً لواجهة البرنامج داخل Chromium (السحب، الاختيار، التسمية، الإنجليزية)
+tests/ext_test.py          23 اختباراً للإضافة داخل Chromium (Playwright)
+tests/ui_test.py           19 اختباراً لواجهة البرنامج داخل Chromium (السحب، الاختيار، التسمية، الإنجليزية)
 tests/test_errors.py       اختبارات تصنيف رسائل الخطأ
 tests/win_open_test.py     ويندوز فقط (في CI): فتح الملفات، استبدال نسخة بايثون، إصلاح الاختصارات
 tests/win_diagnose.py      + .github/workflows/diagnose.yml: يثبّت إصدار ويندوز منشوراً ويلتقط صور الشاشة والأيقونات
@@ -90,7 +90,7 @@ HOME=/tmp/mo-home MD_PORT=8765 MD_NO_WINDOW=1 MD_NO_BROWSER=1 python3 app/mo_dow
   (خطوة «Attach the files to the Release» في build.yml)، ولا تُحسب من تلك المساحة. نجحت مع v2.6.
 - إن لم تكن للجلسة صلاحية إنشاء وسم أو Release، اطلب من صاحب الأداة إنشاءه من صفحة Releases.
 - ملف المصدر: `git archive --format=zip --prefix="MO Downloader X.Y/" -o MO-Downloader-X.Y.zip HEAD`.
-- عند تغيير رقم الإصدار: عدّل `VERSION`، وأضف قسم «جديد في X.Y» أعلى `اقرأني.txt`، وارفع إصدار الإضافة إن تغيّرت.
+- عند تغيير رقم الإصدار: عدّل `VERSION`، وأضف قسم «جديد في X.Y» أعلى `اقرأني.txt`، ثم شغّل make.py (يحدّث رقم الإضافة أيضاً).
 
 ## ملاحظات مهمة
 
@@ -106,6 +106,7 @@ HOME=/tmp/mo-home MD_PORT=8765 MD_NO_WINDOW=1 MD_NO_BROWSER=1 python3 app/mo_dow
 - مولّد رموز PO لليوتيوب (bgutil) لم يُضف: تثبيت سكربتاته الخارجية لم يُسمح به في بيئة العمل.
 - Google Drive: لا تلتفّ على حد التنزيل اليومي (طلب جزء من الملف يتجاوزه أحياناً، ونحن نطلب الملف كاملاً عمداً لنعرف).
 - المعرّف المكرر في page.html يعطّل الزر الثاني بصمت (حدث مع زر «ابدأ» في الأدوات من 2.7 إلى 2.9.2)؛ make.py يرفض ذلك الآن. اختبر كل ميزة بالضغط على زرها في ui_test لا عبر الـAPI وحده.
+- صاحب الأداة يريد رقم الإصدار ظاهراً في العنوان دائماً: WINDOW_TITLE في server.py و`__APP_VERSION__` في page.html (يملؤه make.py). عند الإصدار التالي حوّل قسم «القادم» في CHANGELOG.md إلى رقم الإصدار.
 - سفاري لا يدعم native messaging، فيبقى على رابط `mo-downloader://` (رسالة «فتح البرنامج؟»).
 - بيانات المستخدم في `~/.media_downloader/` (settings.json، history.db، queue.json، subs، cookies، log.txt).
 - لم يُجرَّب شيء على جهاز ويندوز أو ماك حقيقي من قِبل Claude؛ كل الفحوص على أجهزة GitHub ولينكس.

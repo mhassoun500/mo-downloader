@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlparse
 
 APP_NAME = "MO Downloader"
 APP_VERSION = "2.9.3"  # written by src/make.py from the VERSION file — change it there
+WINDOW_TITLE = f"{APP_NAME} {APP_VERSION}"  # the window's title and the icon's tooltip show the version
 FROZEN = bool(getattr(sys, "frozen", False))
 PROTOCOL = "mo-downloader"
 # started in the background (with the computer) or by the browser extension through mo-downloader://
@@ -3332,7 +3333,7 @@ class WinTaskbar:
             pass
         find = self.c.windll.user32.FindWindowW
         find.restype = self.c.c_void_p
-        return find(None, APP_NAME)
+        return find(None, WINDOW_TITLE)
 
     def show(self, pct):
         h = self.hwnd()
@@ -4189,7 +4190,7 @@ def start_windows_tray():
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(T(TRAY_TEXT["quit"]), lambda icon, item: (icon.stop(), _tray_quit())),
     )
-    icon = pystray.Icon("MO Downloader", image, APP_NAME, menu)
+    icon = pystray.Icon("MO Downloader", image, WINDOW_TITLE, menu)
     threading.Thread(target=icon.run, daemon=True).start()
     UI["tray"] = icon
     return icon
@@ -4223,7 +4224,7 @@ def start_mac_status_item():
     img = AppKit.NSImage.alloc().initWithData_(data)
     img.setSize_((18, 18))
     item.button().setImage_(img)
-    item.button().setToolTip_(APP_NAME)
+    item.button().setToolTip_(WINDOW_TITLE)
     menu = AppKit.NSMenu.alloc().init()
     for title, sel in ((T(TRAY_TEXT["show"]), "show:"), (T(TRAY_TEXT["pause"]), "pauseAll:"),
                        (T(TRAY_TEXT["resume"]), "resumeAll:"), (None, None), (T(TRAY_TEXT["quit"]), "quit:")):
@@ -4254,7 +4255,7 @@ def _selftest_dock_reopen(win):
     import AppKit
 
     def visible():
-        return any(w.isVisible() and str(w.title()) == APP_NAME for w in AppKit.NSApplication.sharedApplication().windows())
+        return any(w.isVisible() and str(w.title()) == WINDOW_TITLE for w in AppKit.NSApplication.sharedApplication().windows())
     win.hide()
     time.sleep(1.5)
     if visible():
@@ -4321,7 +4322,7 @@ def run_window(url, hidden):
     webview = ensure("pywebview", "webview", required=False)
     if not webview:
         return False
-    win = webview.create_window(APP_NAME, url, width=1200, height=880, min_size=(760, 560), hidden=hidden,
+    win = webview.create_window(WINDOW_TITLE, url, width=1200, height=880, min_size=(760, 560), hidden=hidden,
                                 background_color="#f4f1ea", text_select=True)
     UI["win"], UI["base"] = win, url
 
@@ -4346,7 +4347,7 @@ def run_window(url, hidden):
             for _ in range(60):
                 try:
                     title = win.evaluate_js("document.title")
-                    if title == APP_NAME and win.evaluate_js("!!document.getElementById('nav')"):
+                    if title == WINDOW_TITLE and win.evaluate_js("!!document.getElementById('nav')"):
                         ok = True
                         break
                 except Exception:  # noqa: BLE001
@@ -5196,7 +5197,7 @@ PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MO Downloader</title>
+<title>MO Downloader 2.9.3</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <style>
 :root{
@@ -5295,6 +5296,7 @@ td.ltr{text-align:right}
 .badge{font-size:11.5px;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--muted)}
 .badge.ok{background:var(--accent-soft);color:var(--accent)}
 .empty{color:var(--muted);font-size:14px}
+.brand .ver{font-size:.5em;font-weight:600;color:var(--muted);vertical-align:middle}
 .plist label{display:flex;gap:8px;align-items:center;flex:1;min-width:0;cursor:pointer}
 .plist label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plist div.off label span{opacity:.55}
@@ -5328,7 +5330,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
 <div class="wrap">
   <header>
     <div>
-      <h1 class="brand"><img src="/logo.png" alt="" width="44" height="44"><span dir="ltr">MO <b>Downloader</b></span></h1>
+      <h1 class="brand"><img src="/logo.png" alt="" width="44" height="44"><span dir="ltr">MO <b>Downloader</b> <small class="ver" id="ver">2.9.3</small></span></h1>
       <p class="sub">نزّل أي فيديو أو ملف صوتي بالجودة التي تختارها، أو قوائم كاملة، أو تابع قنواتك تلقائياً.</p>
     </div>
     <div><button class="small ghost langbtn" id="langBtn" translate="no"></button>

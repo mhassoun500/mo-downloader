@@ -21,6 +21,8 @@ import json
 i18n = json.loads((src / "i18n_en.json").read_text(encoding="utf-8")) if (src / "i18n_en.json").exists() else {}
 i18n_txt = json.dumps(i18n, ensure_ascii=False, separators=(",", ":"))
 assert '"""' not in i18n_txt
+assert page.count("__APP_VERSION__") == 2
+page = page.replace("__APP_VERSION__", version)
 page = page.replace("/*__I18N__*/{}", i18n_txt, 1)
 code = code.replace('json.loads(r"""__I18N__""")', "json.loads(" + repr(i18n_txt) + ")", 1)
 code = code.replace('r"""__PAGE__"""', 'r"""' + page + '"""', 1)
@@ -39,4 +41,13 @@ if readme.exists():
     t2 = re.sub(r"\AMO Downloader [\d.]+", f"MO Downloader {version}", t)
     if t2 != t:
         readme.write_text(t2, encoding="utf-8")
+# the browser extension carries the same number as the app
+for manifest in (root / "browser-extension" / "manifest.json",
+                 root / "MO Downloader.app" / "Contents" / "Resources" / "browser-extension" / "manifest.json"):
+    if manifest.exists():
+        t = manifest.read_text(encoding="utf-8")
+        t2, n = re.subn(r'("version": ")[^"]*(")', rf"\g<1>{version}\g<2>", t, count=1)
+        assert n == 1, "no version line in the extension's manifest"
+        if t2 != t:
+            manifest.write_text(t2, encoding="utf-8")
 print("built", out, len(code), "version", version)

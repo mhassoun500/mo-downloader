@@ -183,6 +183,7 @@ async function go(preset) {
   };
   showSniff();
 
+  $("ver").textContent = ext.runtime.getManifest().version; // the same number as the app
   await refreshStatus();
   await refreshMedia();
   setInterval(() => { if (running) refreshJobs(); refreshMedia(); }, 1200);
