@@ -33,7 +33,9 @@ jobs:
           python tests/win_taskbar_test.py shots 1-fresh; "exit $LASTEXITCODE"; exit 0
       - name: Installed again over the running app (what the automatic update does)
         run: |
-          Start-Process $env:SETUP -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/RELAUNCH=1" -Wait
+          # not -Wait: that also waits for the app which the installer starts again
+          $p = Start-Process $env:SETUP -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/RELAUNCH=1" -PassThru
+          if (-not $p.WaitForExit(180000)) { "the installer did not finish" }
           Start-Sleep 8
           python tests/win_taskbar_test.py shots 2-updated; "exit $LASTEXITCODE"; exit 0
       - uses: actions/upload-artifact@v4
