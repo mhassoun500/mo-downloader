@@ -1,0 +1,44 @@
+name: Windows taskbar icon
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to install first
+        default: v2.9.3
+jobs:
+  taskbar:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Fresh install
+        run: |
+          gh release download "${{ inputs.tag }}" -p "*-Setup.exe" -D dl
+          $s = (Get-ChildItem dl\*-Setup.exe)[0].FullName; "SETUP=$s" >> $env:GITHUB_ENV
+          Start-Process $s -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/TASKS=desktopicon" -Wait
+          python tests/win_taskbar_test.py shots 1-fresh; "exit $LASTEXITCODE"; exit 0
+      - name: Installed again over the running app (what the automatic update does)
+        run: |
+          Start-Process $env:SETUP -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/RELAUNCH=1" -Wait
+          Start-Sleep 8
+          python tests/win_taskbar_test.py shots 2-updated; "exit $LASTEXITCODE"; exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: taskbar-${{ matrix.os }}
+          retention-days: 3
+          path: shots
