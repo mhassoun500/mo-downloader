@@ -1,0 +1,30 @@
+name: Windows - folder opens in front
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to test
+        default: v2.9.5
+jobs:
+  front:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - shell: pwsh
+        run: |
+          gh release download "${{ inputs.tag }}" -p "*-Setup.exe" -D dl
+          Start-Process (Get-ChildItem dl\*-Setup.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $e = "$env:LOCALAPPDATA\Programs\MO Downloader\MO Downloader.exe"
+          if (-not (Test-Path $e)) { $e = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter "MO Downloader.exe" -ErrorAction SilentlyContinue)[0].FullName }
+          python tests/win_front_test.py $e
