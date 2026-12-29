@@ -65,6 +65,12 @@ async def main_async(app, home):
     expected_id = rt.re.search(r'EXT_ID_CHROME = "([a-p]{32})"', rt.APP.read_text()).group(1)
     env = {**os.environ, "HOME": str(home), "MD_PORT": str(rt.APP_PORT), "MD_NO_WINDOW": "1", "MD_NO_BROWSER": "1",
            "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+    # a stand-in for the system's file manager: it notes the folder that it was asked to open
+    note, fake = home / "opened.txt", home / "bin"
+    fake.mkdir()
+    (fake / "xdg-open").write_text(f'#!/bin/sh\necho "$1" >> "{note}"\n')
+    (fake / "xdg-open").chmod(0o755)
+    env["PATH"] = f"{fake}{os.pathsep}{env['PATH']}"
     async with async_playwright() as p:
         # Chromium reads user-level native helpers from its profile folder (~/.config/chromium normally); the test
         # browser uses a temporary profile, so put the manifest the app registered there
@@ -99,6 +105,27 @@ async def main_async(app, home):
         time.sleep(2)
         r = await pop.evaluate("() => chrome.runtime.sendNativeMessage('com.mo.downloader', {type: 'ping'}).catch(e => ({error: String(e)}))")
         rt.check("native helper answers (app closed: no port)", r.get("ok") is False and not r.get("port"), str(r)[:200])
+        low = await ctx.new_page()  # the folder button, with the app closed and the window scrolled down to it
+        await low.set_viewport_size({"width": 380, "height": 300})
+        await low.goto(f"chrome-extension://{eid}/popup.html")
+        await low.wait_for_timeout(700)
+        await low.click("#folder")
+        await low.wait_for_timeout(150)
+        seen = await low.evaluate("() => { const m = document.getElementById('msg'), b = m.getBoundingClientRect();"
+                                  " return [m.textContent, b.top >= 0 && b.bottom <= innerHeight]; }") if not low.is_closed() else None
+        rt.check("folder button: says what it is doing, where it can be seen", seen and seen[0] and seen[1], str(seen))
+        for _ in range(60):
+            if (await msg({"type": "status"})).get("running"):
+                break
+            await pop.wait_for_timeout(500)
+        for _ in range(30):
+            if note.exists() and note.read_text().strip():
+                break
+            await pop.wait_for_timeout(300)
+        rt.check("folder button: starts the closed app and opens the folder",
+                 note.exists() and "MO Downloader" in note.read_text(), note.read_text().strip() if note.exists() else "not opened")
+        if not low.is_closed():
+            await low.close()
         r = await msg({"type": "launch"})  # what the extension does when the app is needed and closed
         st = await msg({"type": "status"})
         port = int(st["url"].rstrip("/").rsplit(":", 1)[1]) if st.get("url") else None
@@ -189,7 +216,31 @@ async def main_async(app, home):
         await tp.mouse.move(300, 200)
         await tp.wait_for_timeout(400)
         still = await button()
+
+        async def opacity():
+            ids = []
+
+            def find(n):
+                at = dict(zip(n.get("attributes", [])[::2], n.get("attributes", [])[1::2]))
+                if "btn" in at.get("class", "").split():
+                    ids.append(n["backendNodeId"])
+                for c in n.get("children", []) + n.get("shadowRoots", []):
+                    find(c)
+            find((await cdp.send("DOM.getDocument", {"depth": -1, "pierce": True}))["root"])
+            o = (await cdp.send("DOM.resolveNode", {"backendNodeId": ids[0]}))["object"]["objectId"]
+            v = await cdp.send("Runtime.callFunctionOn", {"objectId": o, "returnByValue": True,
+                                                          "functionDeclaration": "function(){return getComputedStyle(this).opacity}"})
+            return float(v["result"]["value"])
+        faint = await opacity()
+        await tp.mouse.move(52, 52)
+        await tp.wait_for_timeout(400)
+        clear = await opacity()
         await tp.mouse.click(52, 52)
+        await tp.wait_for_timeout(200)
+        await tp.mouse.move(110, 125)
+        await tp.wait_for_timeout(300)
+        rt.check("the button is faint until the mouse is on it, and clear while its menu is open",
+                 faint == .4 and clear == 1 and await opacity() == 1, f"{faint} → {clear}")
         await tp.wait_for_timeout(300)
         await tp.mouse.click(110, 125)  # «best quality», the first line of the menu
         fills, checked, popup_fill = [], False, []

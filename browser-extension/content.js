@@ -31,6 +31,10 @@
     .btn{position:fixed;display:none;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;
       width:40px;height:40px;padding:0;border-radius:11px;background:none;border:2px solid rgba(255,255,255,.85);
       box-shadow:0 4px 14px rgba(0,0,0,.45);transition:transform .12s,box-shadow .12s}
+    /* faint until the mouse is on it (or its menu is open), so that it does not cover the video */
+    .btn{opacity:.4;transition:opacity .15s,transform .12s}
+    .btn:hover,.btn.on{opacity:1}
+    @media (hover:none){.btn{opacity:.8}}
     .btn:hover{transform:scale(1.1);box-shadow:0 6px 18px rgba(0,0,0,.55)}
     /* the logo moves only to tell something: the ribbon unfolds when it opens (.open), the letter fills with the
        downloads' progress (.part, or .wait without a known size), the ribbon turns into a check mark at the end (.done) */
@@ -160,7 +164,7 @@
   function show(v, kind) {
     clearTimeout(hideTimer);
     if (!attached) attach();
-    if (current !== v) { menuOpen = false; menu.style.display = "none"; keepUntil = 0; btn.querySelector(".lg").classList.remove("done"); }
+    if (current !== v) { menuOpen = false; btn.classList.remove("on"); menu.style.display = "none"; keepUntil = 0; btn.querySelector(".lg").classList.remove("done"); }
     current = v;
     currentKind = kind;
     btn.title = kind === "image" ? "تنزيل الصورة بواسطة MO Downloader" : "تنزيل بواسطة MO Downloader";
@@ -239,6 +243,7 @@
     e.preventDefault();
     if (currentKind === "image") { saveImage(current); return; }
     menuOpen = !menuOpen;
+    btn.classList.toggle("on", menuOpen);
     menu.style.display = menuOpen ? "block" : "none";
     place();
   });
@@ -248,6 +253,7 @@
   }, true);
   function closeMenu() {
     menuOpen = false;
+    btn.classList.remove("on");
     menu.style.display = "none";
     scheduleHide();
   }

@@ -31,7 +31,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 APP_NAME = "MO Downloader"
-APP_VERSION = "2.9.5"  # written by src/make.py from the VERSION file — change it there
+APP_VERSION = "2.9.6"  # written by src/make.py from the VERSION file — change it there
 WINDOW_TITLE = f"{APP_NAME} {APP_VERSION}"  # the window's title and the icon's tooltip show the version
 FROZEN = bool(getattr(sys, "frozen", False))
 PROTOCOL = "mo-downloader"
@@ -3862,6 +3862,63 @@ def _win_select(p):
         shell32.ILFree(pidl)
 
 
+def _win_windows():
+    """The visible top-level windows, front to back: [(handle, class, title)]."""
+    import ctypes
+    from ctypes import wintypes
+    u, out = ctypes.WinDLL("user32"), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(h, _):
+        if u.IsWindowVisible(wintypes.HWND(h)):
+            c, t = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(512)
+            u.GetClassNameW(wintypes.HWND(h), c, 256)
+            u.GetWindowTextW(wintypes.HWND(h), t, 512)
+            out.append((h, c.value, t.value))
+        return True
+    u.EnumWindows(each, 0)
+    return out
+
+
+def _win_front(h):
+    """Bring a window in front of the program in use. Windows allows that only to the program that got the last
+    input, so when it refuses, a key that does nothing (0xE8 is assigned to no key) is sent first."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32")
+    u.GetForegroundWindow.restype = wintypes.HWND
+    hw = wintypes.HWND(h)
+    if u.IsIconic(hw):
+        u.ShowWindow(hw, 9)  # SW_RESTORE
+    for _ in range(4):
+        u.SetForegroundWindow(hw)
+        if u.GetForegroundWindow() == h:
+            return True
+        u.keybd_event(0xE8, 0, 0, 0)
+        u.keybd_event(0xE8, 0, 2, 0)
+        time.sleep(0.1)
+    return u.GetForegroundWindow() == h
+
+
+def _win_folder_front(folder, before):
+    """The folder was asked for from the browser: Explorer would open it behind the browser's window."""
+    try:
+        folder, end = Path(folder), time.time() + 8
+        mine = lambda t: t.lower().startswith((folder.name.lower() or str(folder).lower(), str(folder).lower()))  # noqa: E731
+        while time.time() < end:
+            now = [(h, t) for h, c, t in _win_windows() if c == "CabinetWClass"]
+            pick = next((h for h, _ in now if h not in before), None) or \
+                (next((h for h, t in now if mine(t)), None) if time.time() > end - 7 else None)
+            if pick:
+                time.sleep(0.2)
+                log(f"[open] folder in front: {_win_front(pick)}")
+                return
+            time.sleep(0.15)
+        log("[open] the folder's window was not found")
+    except Exception as e:  # noqa: BLE001
+        log(f"[open] bringing the folder to the front failed: {e}")
+
+
 def open_path(path, select=False, play=False):
     """Show a folder, show a file selected in its folder, or (play) open the file in the system's own player.
     Raises OpenError with an Arabic reason the page shows to the user."""
@@ -3887,6 +3944,9 @@ def open_path(path, select=False, play=False):
                 ctypes.windll.user32.AllowSetForegroundWindow(-1)
             except Exception:  # noqa: BLE001
                 pass
+            if not play:
+                before = {h for h, c, _ in _win_windows() if c == "CabinetWClass"}
+                threading.Thread(target=_win_folder_front, args=(p if p.is_dir() else p.parent, before), daemon=True).start()
             if play:
                 os.startfile(str(p))  # type: ignore[attr-defined]
             elif select and p.is_file():
@@ -4139,6 +4199,8 @@ def show_window(url=None):
             pass
         if SYSTEM == "Darwin":
             _on_main_thread(_mac_bring_front)
+        elif SYSTEM == "Windows":
+            _win_front(int(str(w.native.Handle)))
         return True
     except Exception as e:  # noqa: BLE001
         log(f"[window] show failed: {e}")
@@ -5213,7 +5275,7 @@ PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MO Downloader 2.9.5</title>
+<title>MO Downloader 2.9.6</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <style>
 :root{
@@ -5368,7 +5430,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:20px;text-align:center}
 <div class="wrap">
   <header>
     <div>
-      <h1 class="brand"><span class="lg open" id="logo"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="lg-dim" d="M108 146H196L256 226L316 146H404V372H332V249L256 352L180 249V372H108Z" fill="#fff"/><g class="lg-on"><path class="lg-l" d="M108 146H180V372H108Z" fill="#fff"/><path class="lg-l lg-l2" d="M332 146H404V372H332Z" fill="#fff"/><g class="lg-v"><path class="lg-a" d="M108 146H196L256 226V352Z" fill="#FFD067"/><path class="lg-b" d="M404 146H316L256 226V352Z" fill="#F2A71B"/></g></g></svg></span><span dir="ltr">MO <b>Downloader</b> <small class="ver" id="ver">2.9.5</small></span></h1>
+      <h1 class="brand"><span class="lg open" id="logo"><svg viewBox="0 0 512 512" aria-hidden="true"><path class="lg-dim" d="M108 146H196L256 226L316 146H404V372H332V249L256 352L180 249V372H108Z" fill="#fff"/><g class="lg-on"><path class="lg-l" d="M108 146H180V372H108Z" fill="#fff"/><path class="lg-l lg-l2" d="M332 146H404V372H332Z" fill="#fff"/><g class="lg-v"><path class="lg-a" d="M108 146H196L256 226V352Z" fill="#FFD067"/><path class="lg-b" d="M404 146H316L256 226V352Z" fill="#F2A71B"/></g></g></svg></span><span dir="ltr">MO <b>Downloader</b> <small class="ver" id="ver">2.9.6</small></span></h1>
       <p class="sub">نزّل أي فيديو أو ملف صوتي بالجودة التي تختارها، أو قوائم كاملة، أو تابع قنواتك تلقائياً.</p>
     </div>
     <div><button class="small ghost langbtn" id="langBtn" translate="no"></button>

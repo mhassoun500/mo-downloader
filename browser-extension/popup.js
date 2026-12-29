@@ -16,6 +16,7 @@ function show(text, kind) {
   const m = $("msg");
   m.textContent = text;
   m.className = "msg " + kind;
+  m.scrollIntoView({ block: "nearest" }); // the buttons at the bottom: the message must not stay out of sight
 }
 const explain = (e) => e === "NOT_RUNNING" ? "MO Downloader غير مشغّل. اضغط «تشغيل البرنامج» بالأسفل أو افتحه من أيقونته."
   : e === "STORE_YT" ? "نسخة متجر Chrome لا تنزّل من يوتيوب (شرط المتجر). انسخ الرابط والصقه في برنامج MO Downloader مباشرة." : e;
@@ -171,8 +172,9 @@ async function go(preset) {
     if (r.error) show(explain(r.error), "err"); else window.close();
   };
   $("folder").onclick = async () => {
+    show(running ? "جارٍ فتح مجلد التنزيلات…" : "جارٍ تشغيل MO Downloader ثم فتح المجلد…", "ok");
     const r = await send({ type: "openFolder" });
-    if (r.error) show(explain(r.error), "err");
+    if (r.error) show(explain(r.error), "err"); else window.close();
   };
   $("launch").onclick = async () => {
     show("جارٍ تشغيل MO Downloader… (وافق على رسالة المتصفح إن ظهرت)", "ok");

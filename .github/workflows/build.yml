@@ -136,7 +136,9 @@ jobs:
         shell: bash
         env:
           PYTHONIOENCODING: utf-8
-        run: python tests/win_open_test.py "build-tmp/dist/MO Downloader/MO Downloader.exe"
+        run: |
+          python tests/win_open_test.py "build-tmp/dist/MO Downloader/MO Downloader.exe"
+          python tests/win_front_test.py "build-tmp/dist/MO Downloader/MO Downloader.exe"
 
       - name: Safari extension inside the app (macOS)
         if: runner.os == 'macOS'

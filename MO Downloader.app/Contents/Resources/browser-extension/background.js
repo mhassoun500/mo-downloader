@@ -389,6 +389,7 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "openUI":
         return await openUI(msg.url);
       case "openFolder":
+        if (!(await ensureApp())) throw new Error("NOT_RUNNING");
         return await call("api/ext/open_folder", {});
       case "launch":
         return { running: await launchApp() };
