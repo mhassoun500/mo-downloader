@@ -99,5 +99,7 @@ was = use_notepad()
 r = call("ext/show", {})
 ok = wait(lambda: front()[2].startswith("MO Downloader") and front()[1] != "CabinetWClass", 8)
 check("the app's window comes to the front", was[1] == "Notepad" and ok, f"before {was[1:]} · {r} · now {front()[1:]}")
+subprocess.run(["taskkill", "/F", "/IM", EXE.name], capture_output=True)  # the next checks start it themselves
+subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
 print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
 sys.exit(0 if all(RESULTS) else 1)
