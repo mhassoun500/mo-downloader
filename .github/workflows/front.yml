@@ -5,6 +5,9 @@ on:
       tag:
         description: Release to test
         default: v2.9.5
+      run:
+        description: Build run to test instead of a release
+        default: ""
 jobs:
   front:
     strategy:
@@ -23,8 +26,9 @@ jobs:
           python-version: "3.12"
       - shell: pwsh
         run: |
-          gh release download "${{ inputs.tag }}" -p "*-Setup.exe" -D dl
-          Start-Process (Get-ChildItem dl\*-Setup.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          if ("${{ inputs.run }}") { gh run download "${{ inputs.run }}" -n MO-Downloader-windows-latest -D dl }
+          else { gh release download "${{ inputs.tag }}" -p "*-Setup.exe" -D dl }
+          Start-Process (Get-ChildItem dl -Recurse -Filter *-Setup.exe)[0].FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
           $e = "$env:LOCALAPPDATA\Programs\MO Downloader\MO Downloader.exe"
           if (-not (Test-Path $e)) { $e = (Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter "MO Downloader.exe" -ErrorAction SilentlyContinue)[0].FullName }
           python tests/win_front_test.py $e

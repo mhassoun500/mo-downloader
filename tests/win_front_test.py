@@ -47,6 +47,16 @@ def wait(fn, secs):
     return None
 
 
+def to_front(h):
+    for _ in range(10):
+        U.keybd_event(0xE8, 0, 0, 0)
+        U.keybd_event(0xE8, 0, 2, 0)
+        U.SetForegroundWindow(wintypes.HWND(h))
+        time.sleep(.3)
+        if front()[1] == "Notepad":
+            return
+
+
 def use_notepad():
     """A person working in another program: its window in front, and the last click was in it."""
     ps = subprocess.run(["powershell", "-NoProfile", "-Command", "(New-Object -ComObject Shell.Application).Windows() | %{ $_.Quit() };"
@@ -55,6 +65,7 @@ def use_notepad():
     subprocess.Popen(["notepad.exe"])
     h = wait(lambda: U.FindWindowW("Notepad", None), 20)
     time.sleep(2)
+    to_front(h)
     r = wintypes.RECT()
     U.GetWindowRect(wintypes.HWND(h), ctypes.byref(r))
     U.SetCursorPos((r.left + r.right) // 2, (r.top + r.bottom) // 2)
@@ -78,11 +89,7 @@ for again in ("", " (again, its window already open behind)"):
     if not again:
         was = use_notepad()
     else:
-        n = U.FindWindowW("Notepad", None)
-        r = wintypes.RECT()
-        U.keybd_event(0xE8, 0, 0, 0)
-        U.keybd_event(0xE8, 0, 2, 0)
-        U.SetForegroundWindow(wintypes.HWND(n))
+        to_front(U.FindWindowW("Notepad", None))
         time.sleep(1)
         was = front()
     r = call("ext/open_folder", {})
